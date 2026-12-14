@@ -2,7 +2,13 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#070a14" />
     <title>SKP: Echoes of the Fallen School</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -14,6 +20,72 @@
   <body>
     <div id="game-shell">
       <canvas id="game-canvas"></canvas>
+
+      <!-- Top-right quick utility bar (Touch Toggle & Mobile Pause) -->
+      <div id="top-utility-bar">
+        <button id="btn-touch-toggle" class="util-btn" type="button" aria-label="Toggle Touch Controls" title="Toggle Touch Controls">
+          🎮
+        </button>
+        <button id="btn-pause" class="util-btn hidden" type="button" aria-label="Pause Game" title="Pause">
+          ❚❚
+        </button>
+      </div>
+
+      <!-- Intro Skip Button (tappable on mobile) -->
+      <button id="btn-intro-skip" class="pill-btn hidden" type="button">
+        SKIP INTRO ›
+      </button>
+
+      <!-- Mobile Pause Menu Quick Buttons -->
+      <div id="mobile-pause-actions" class="hidden">
+        <button id="btn-pause-resume" class="pill-btn primary" type="button">RESUME</button>
+        <button id="btn-pause-restart" class="pill-btn" type="button">RESTART</button>
+        <button id="btn-pause-audio" class="pill-btn" type="button">AUDIO: ON</button>
+      </div>
+
+      <!-- Translucent Multi-Touch Virtual On-Screen Controls -->
+      <div id="touch-controls" class="hidden" aria-label="Virtual Game Controls">
+        <!-- Left Cluster: Movement D-Pad -->
+        <div class="touch-cluster touch-left" id="dpad-zone">
+          <div class="dpad-row">
+            <button id="btn-left" class="vbtn vbtn-dir" data-action="left" type="button" aria-label="Move Left">
+              ◄
+            </button>
+            <button id="btn-right" class="vbtn vbtn-dir" data-action="right" type="button" aria-label="Move Right">
+              ►
+            </button>
+          </div>
+          <div class="dpad-row dpad-down-row">
+            <button id="btn-down" class="vbtn vbtn-down" data-action="down" type="button" aria-label="Drop Down">
+              ▼
+            </button>
+          </div>
+        </div>
+
+        <!-- Right Cluster: Actions -->
+        <div class="touch-cluster touch-right">
+          <!-- Context-sensitive Interact button -->
+          <button id="btn-interact" class="vbtn vbtn-interact hidden" data-action="interact" type="button" aria-label="Interact">
+            <span class="vbtn-key">E</span>
+            <span class="vbtn-lbl">ACT</span>
+          </button>
+
+          <div class="action-grid">
+            <button id="btn-dash" class="vbtn vbtn-dash locked" data-action="dash" type="button" aria-label="Lantern Dash">
+              <span class="vbtn-lbl">DASH</span>
+            </button>
+            <button id="btn-pulse" class="vbtn vbtn-pulse" data-action="pulse" type="button" aria-label="Light Pulse">
+              <span class="vbtn-lbl">PULSE</span>
+            </button>
+            <button id="btn-slash" class="vbtn vbtn-slash" data-action="slash" type="button" aria-label="Spirit Slash">
+              <span class="vbtn-lbl">SLASH</span>
+            </button>
+            <button id="btn-jump" class="vbtn vbtn-jump" data-action="jump" type="button" aria-label="Jump">
+              <span class="vbtn-lbl">JUMP</span>
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

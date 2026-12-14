@@ -1,0 +1,275 @@
+import { GameState } from './types';
+
+export type TouchAction = 'left' | 'right' | 'down' | 'jump' | 'slash' | 'pulse' | 'dash' | 'interact';
+
+export interface TouchInputSnapshot {
+  left: boolean;
+  right: boolean;
+  down: boolean;
+  jumpHeld: boolean;
+  jumpPressed: boolean;
+  slashPressed: boolean;
+  pulsePressed: boolean;
+  dashPressed: boolean;
+  interactPressed: boolean;
+}
+
+export interface TouchCallbacks {
+  onPauseToggle: () => void;
+  onIntroSkip: () => void;
+  onRestart: () => void;
+  onAudioToggle: () => void;
+  onUserInteract: () => void;
+}
+
+export class MobileTouchControls {
+  private container: HTMLElement | null;
+  private btnToggle: HTMLButtonElement | null;
+  private btnPause: HTMLButtonElement | null;
+  private btnIntroSkip: HTMLButtonElement | null;
+  private pauseActions: HTMLElement | null;
+  private btnPauseAudio: HTMLButtonElement | null;
+  private btnInteract: HTMLButtonElement | null;
+  private btnPulse: HTMLButtonElement | null;
+  private btnDash: HTMLButtonElement | null;
+
+  private buttonsByAction = new Map<TouchAction, HTMLButtonElement>();
+  private pointerToAction = new Map<number, TouchAction>();
+  private held = new Set<TouchAction>();
+  private justPressed = new Set<TouchAction>();
+
+  public enabled: boolean;
+  private userManuallyToggled = false;
+  private callbacks: TouchCallbacks;
+
+  constructor(callbacks: TouchCallbacks) {
+    this.callbacks = callbacks;
+    this.container = document.getElementById('touch-controls');
+    this.btnToggle = document.getElementById('btn-touch-toggle') as HTMLButtonElement | null;
+    this.btnPause = document.getElementById('btn-pause') as HTMLButtonElement | null;
+    this.btnIntroSkip = document.getElementById('btn-intro-skip') as HTMLButtonElement | null;
+    this.pauseActions = document.getElementById('mobile-pause-actions');
+    this.btnPauseAudio = document.getElementById('btn-pause-audio') as HTMLButtonElement | null;
+    this.btnInteract = document.getElementById('btn-interact') as HTMLButtonElement | null;
+    this.btnPulse = document.getElementById('btn-pulse') as HTMLButtonElement | null;
+    this.btnDash = document.getElementById('btn-dash') as HTMLButtonElement | null;
+
+    // Auto-detect mobile/tablet touch capability
+    const isTouchDevice =
+      (typeof window !== 'undefined' &&
+        (window.matchMedia?.('(pointer: coarse)').matches ||
+          'ontouchstart' in window ||
+          navigator.maxTouchPoints > 0)) ||
+      false;
+    this.enabled = isTouchDevice;
+
+    this.bindControls();
+    this.syncToggleVisual();
+  }
+
+  private bindControls(): void {
+    // Auto-enable touch controls if user touches screen for the first time
+    window.addEventListener(
+      'touchstart',
+      () => {
+        if (!this.userManuallyToggled && !this.enabled) {
+          this.enabled = true;
+          this.syncToggleVisual();
+        }
+      },
+      { passive: true }
+    );
+
+    // Prevent browser gesture zoom/scroll on multi-touch
+    document.addEventListener(
+      'gesturestart',
+      (e) => {
+        e.preventDefault();
+      },
+      { passive: false }
+    );
+
+    // Map all virtual action buttons
+    const actionBtns = document.querySelectorAll<HTMLButtonElement>('#touch-controls .vbtn[data-action]');
+    actionBtns.forEach((btn) => {
+      const action = btn.dataset.action as TouchAction | undefined;
+      if (!action) return;
+      this.buttonsByAction.set(action, btn);
+
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.callbacks.onUserInteract();
+        try {
+          btn.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore if capture unsupported
+        }
+        this.setPointerAction(e.pointerId, action);
+      });
+
+      // Allow sliding thumb cleanly across left/right/down D-pad buttons!
+      if (action === 'left' || action === 'right' || action === 'down') {
+        btn.addEventListener('pointermove', (e) => {
+          if (!this.pointerToAction.has(e.pointerId)) return;
+          e.preventDefault();
+          const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+          const targetBtn = el?.closest?.('.vbtn[data-action]') as HTMLButtonElement | null;
+          const nextAction = targetBtn?.dataset.action as TouchAction | undefined;
+          if (nextAction === 'left' || nextAction === 'right' || nextAction === 'down') {
+            if (this.pointerToAction.get(e.pointerId) !== nextAction) {
+              this.setPointerAction(e.pointerId, nextAction);
+            }
+          }
+        });
+      }
+
+      const release = (e: PointerEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.clearPointer(e.pointerId);
+      };
+      btn.addEventListener('pointerup', release);
+      btn.addEventListener('pointercancel', release);
+      btn.addEventListener('lostpointercapture', release);
+    });
+
+    // Global safety cleanup if window loses focus
+    window.addEventListener('blur', () => this.releaseAll());
+
+    // Utility buttons
+    this.btnToggle?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.callbacks.onUserInteract();
+      this.userManuallyToggled = true;
+      this.enabled = !this.enabled;
+      if (!this.enabled) this.releaseAll();
+      this.syncToggleVisual();
+    });
+
+    this.btnPause?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.callbacks.onUserInteract();
+      this.callbacks.onPauseToggle();
+    });
+
+    this.btnIntroSkip?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.callbacks.onUserInteract();
+      this.callbacks.onIntroSkip();
+    });
+
+    document.getElementById('btn-pause-resume')?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.callbacks.onPauseToggle();
+    });
+
+    document.getElementById('btn-pause-restart')?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.callbacks.onRestart();
+    });
+
+    this.btnPauseAudio?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.callbacks.onAudioToggle();
+    });
+  }
+
+  private setPointerAction(pointerId: number, action: TouchAction): void {
+    const prev = this.pointerToAction.get(pointerId);
+    if (prev === action) return;
+    if (prev) {
+      this.pointerToAction.delete(pointerId);
+      this.recomputeHeld();
+    }
+    const wasHeld = this.held.has(action);
+    this.pointerToAction.set(pointerId, action);
+    this.recomputeHeld();
+    if (!wasHeld) {
+      this.justPressed.add(action);
+    }
+  }
+
+  private clearPointer(pointerId: number): void {
+    if (!this.pointerToAction.has(pointerId)) return;
+    this.pointerToAction.delete(pointerId);
+    this.recomputeHeld();
+  }
+
+  private recomputeHeld(): void {
+    this.held.clear();
+    for (const action of this.pointerToAction.values()) {
+      this.held.add(action);
+    }
+    this.buttonsByAction.forEach((btn, action) => {
+      btn.classList.toggle('pressed', this.held.has(action));
+    });
+  }
+
+  public releaseAll(): void {
+    this.pointerToAction.clear();
+    this.held.clear();
+    this.justPressed.clear();
+    this.buttonsByAction.forEach((btn) => btn.classList.remove('pressed'));
+  }
+
+  private syncToggleVisual(): void {
+    this.btnToggle?.classList.toggle('active', this.enabled);
+  }
+
+  public readInput(): TouchInputSnapshot {
+    const snap: TouchInputSnapshot = {
+      left: this.held.has('left'),
+      right: this.held.has('right'),
+      down: this.held.has('down'),
+      jumpHeld: this.held.has('jump'),
+      jumpPressed: this.justPressed.has('jump'),
+      slashPressed: this.justPressed.has('slash'),
+      pulsePressed: this.justPressed.has('pulse'),
+      dashPressed: this.justPressed.has('dash'),
+      interactPressed: this.justPressed.has('interact'),
+    };
+    this.justPressed.clear();
+    return snap;
+  }
+
+  public syncUI(params: {
+    state: GameState;
+    hasInteract: boolean;
+    canPulse: boolean;
+    hasDash: boolean;
+    dashReady: boolean;
+    muted: boolean;
+  }): void {
+    const showGameplayTouch = params.state === 'PLAYING' && this.enabled;
+    this.container?.classList.toggle('hidden', !showGameplayTouch);
+    if (!showGameplayTouch && this.pointerToAction.size > 0) {
+      this.releaseAll();
+    }
+
+    const showPauseBtn = params.state === 'PLAYING' || params.state === 'PAUSED';
+    this.btnPause?.classList.toggle('hidden', !showPauseBtn);
+    if (this.btnPause) {
+      this.btnPause.textContent = params.state === 'PAUSED' ? '▶' : '❚❚';
+    }
+
+    this.btnIntroSkip?.classList.toggle('hidden', params.state !== 'INTRO');
+    this.pauseActions?.classList.toggle('hidden', params.state !== 'PAUSED');
+    if (this.btnPauseAudio) {
+      this.btnPauseAudio.textContent = params.muted ? 'AUDIO: OFF' : 'AUDIO: ON';
+    }
+
+    if (showGameplayTouch) {
+      this.btnInteract?.classList.toggle('hidden', !params.hasInteract);
+      this.btnPulse?.classList.toggle('dimmed', !params.canPulse);
+      this.btnDash?.classList.toggle('locked', !params.hasDash);
+      this.btnDash?.classList.toggle('dimmed', params.hasDash && !params.dashReady);
+    }
+  }
+}

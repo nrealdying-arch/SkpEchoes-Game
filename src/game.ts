@@ -2,6 +2,7 @@ import { GameAssets, loadAllAssets } from './assets';
 import { SoundEngine } from './audio';
 import { InputState, Player } from './player';
 import { GameRenderer, VIEW_H, VIEW_W } from './renderer';
+import { MobileTouchControls } from './touchControls';
 import {
   Enemy,
   EnemySpawn,
@@ -63,6 +64,7 @@ export class Game {
   private pressedKeys = new Set<string>();
   private mouseLeftPressed = false;
   private mouseRightPressed = false;
+  private touchControls: MobileTouchControls;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -71,6 +73,31 @@ export class Game {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('2D context unavailable');
     this.ctx = ctx;
+
+    this.touchControls = new MobileTouchControls({
+      onPauseToggle: () => {
+        if (this.state === 'PLAYING') {
+          this.state = 'PAUSED';
+          this.audio.playUI();
+        } else if (this.state === 'PAUSED') {
+          this.state = 'PLAYING';
+          this.audio.playUI();
+        }
+      },
+      onIntroSkip: () => {
+        if (this.state === 'INTRO') this.beginPlaying();
+      },
+      onRestart: () => {
+        this.resetCampaign();
+        this.beginPlaying();
+      },
+      onAudioToggle: () => {
+        this.audio.toggleMute();
+      },
+      onUserInteract: () => {
+        this.audio.unlock();
+      },
+    });
 
     this.bindInputs();
     this.resetCampaign();
@@ -209,28 +236,35 @@ export class Game {
       this.keys.delete(e.code);
     });
 
-    this.canvas.addEventListener('mousedown', (e) => {
+    this.canvas.addEventListener('pointerdown', (e) => {
       this.audio.unlock();
       if (this.state === 'TITLE') {
+        e.preventDefault();
         this.startIntro();
         return;
       }
       if (this.state === 'INTRO') {
+        e.preventDefault();
         this.advanceIntro();
         return;
       }
       if (this.state === 'GAME_OVER') {
+        e.preventDefault();
         this.respawnAtShrine();
         return;
       }
       if (this.state === 'VICTORY') {
+        e.preventDefault();
         this.resetCampaign();
         this.state = 'PLAYING';
         this.zoneBannerTimer = 3.2;
         return;
       }
-      if (e.button === 0) this.mouseLeftPressed = true;
-      if (e.button === 2) this.mouseRightPressed = true;
+      // Only treat mouse clicks as combat attacks (touch players use the dedicated virtual buttons!)
+      if (e.pointerType === 'mouse') {
+        if (e.button === 0) this.mouseLeftPressed = true;
+        if (e.button === 2) this.mouseRightPressed = true;
+      }
     });
 
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -446,25 +480,39 @@ export class Game {
       zoneFade: this.zoneFade,
     });
 
+    this.touchControls.syncUI({
+      state: this.state,
+      hasInteract: Boolean(this.nearbyPrompt),
+      canPulse: this.player.energy >= 28,
+      hasDash: this.player.hasDash,
+      dashReady: this.player.dashCooldown <= 0,
+      muted: this.audio.muted,
+    });
+
     requestAnimationFrame(this.loop);
   };
 
   private readInput(): InputState {
+    const t = this.touchControls.readInput();
     return {
-      left: this.keys.has('KeyA') || this.keys.has('ArrowLeft'),
-      right: this.keys.has('KeyD') || this.keys.has('ArrowRight'),
+      left: this.keys.has('KeyA') || this.keys.has('ArrowLeft') || t.left,
+      right: this.keys.has('KeyD') || this.keys.has('ArrowRight') || t.right,
       up: this.keys.has('KeyW') || this.keys.has('ArrowUp'),
-      down: this.keys.has('KeyS') || this.keys.has('ArrowDown'),
-      jumpHeld: this.keys.has('Space') || this.keys.has('KeyW') || this.keys.has('ArrowUp'),
-      jumpPressed: this.pressedKeys.has('Space') || this.pressedKeys.has('KeyW') || this.pressedKeys.has('ArrowUp'),
-      slashPressed: this.pressedKeys.has('KeyJ') || this.pressedKeys.has('KeyZ') || this.mouseLeftPressed,
-      pulsePressed: this.pressedKeys.has('KeyK') || this.pressedKeys.has('KeyX') || this.mouseRightPressed,
+      down: this.keys.has('KeyS') || this.keys.has('ArrowDown') || t.down,
+      jumpHeld: this.keys.has('Space') || this.keys.has('KeyW') || this.keys.has('ArrowUp') || t.jumpHeld,
+      jumpPressed:
+        this.pressedKeys.has('Space') || this.pressedKeys.has('KeyW') || this.pressedKeys.has('ArrowUp') || t.jumpPressed,
+      slashPressed:
+        this.pressedKeys.has('KeyJ') || this.pressedKeys.has('KeyZ') || this.mouseLeftPressed || t.slashPressed,
+      pulsePressed:
+        this.pressedKeys.has('KeyK') || this.pressedKeys.has('KeyX') || this.mouseRightPressed || t.pulsePressed,
       dashPressed:
         this.pressedKeys.has('KeyL') ||
         this.pressedKeys.has('ShiftLeft') ||
         this.pressedKeys.has('ShiftRight') ||
-        this.pressedKeys.has('KeyC'),
-      interactPressed: this.pressedKeys.has('KeyE'),
+        this.pressedKeys.has('KeyC') ||
+        t.dashPressed,
+      interactPressed: this.pressedKeys.has('KeyE') || t.interactPressed,
     };
   }
 

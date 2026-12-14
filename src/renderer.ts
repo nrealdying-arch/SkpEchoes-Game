@@ -253,8 +253,8 @@ export class GameRenderer {
     ctx.stroke();
 
     ctx.fillStyle = `rgba(255, 238, 198, ${0.75 + pulse * 0.25})`;
-    ctx.font = '600 20px Cinzel, serif';
-    ctx.fillText('PRESS  ENTER  OR  CLICK  TO  BEGIN', VIEW_W / 2, btnY + 3);
+    ctx.font = '600 19px Cinzel, serif';
+    ctx.fillText('TAP  OR  PRESS  ENTER  TO  BEGIN', VIEW_W / 2, btnY + 3);
 
     ctx.fillStyle = 'rgba(205, 214, 238, 0.72)';
     ctx.font = '16px "Cormorant Garamond", serif';
@@ -356,10 +356,10 @@ export class GameRenderer {
     });
     ctx.restore();
 
-    ctx.textAlign = 'right';
-    ctx.fillStyle = 'rgba(215, 222, 240, 0.62)';
-    ctx.font = '15px Cinzel, serif';
-    ctx.fillText('SPACE / CLICK TO CONTINUE   •   ESC TO SKIP', VIEW_W - 28, VIEW_H - 14);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(215, 222, 240, 0.68)';
+    ctx.font = '14px Cinzel, serif';
+    ctx.fillText('TAP  OR  PRESS  SPACE  TO  CONTINUE', 28, VIEW_H - 13);
   }
 
   private renderParallaxBackground(
@@ -1246,18 +1246,18 @@ export class GameRenderer {
       ctx.fillText('[L/SHIFT] DASH', barX + 78, barY + 25);
     }
 
-    // Top-right Memory Echoes & Zone name indicator
+    // Top-right Memory Echoes & Zone name indicator (offset neatly left of mobile utility buttons)
     ctx.textAlign = 'right';
     ctx.fillStyle = 'rgba(232, 236, 248, 0.88)';
     ctx.font = '600 14px Cinzel, serif';
-    ctx.fillText(data.zone.name.toUpperCase(), VIEW_W - 28, 38);
+    ctx.fillText(data.zone.name.toUpperCase(), VIEW_W - 118, 36);
 
     ctx.fillStyle = '#67d8e8';
     ctx.font = '15px "Cormorant Garamond", serif';
     ctx.fillText(
       `Echoes Awakened: ${data.memoriesCollected} / ${data.totalMemories}   •   [P] Pause   •   [M] ${data.muted ? 'Muted' : 'Audio'}`,
-      VIEW_W - 28,
-      60
+      VIEW_W - 118,
+      57
     );
 
     // Zone arrival atmospheric nameplate banner
@@ -1391,8 +1391,8 @@ export class GameRenderer {
 
     const p = 0.7 + 0.3 * Math.sin(time * 3.5);
     ctx.fillStyle = `rgba(245, 195, 104, ${p})`;
-    ctx.font = '600 20px Cinzel, serif';
-    ctx.fillText('PRESS  ENTER  OR  CLICK  TO  AWAKEN  AT  LAST  SHRINE', VIEW_W / 2, VIEW_H / 2 + 68);
+    ctx.font = '600 19px Cinzel, serif';
+    ctx.fillText('TAP  OR  PRESS  ENTER  TO  AWAKEN  AT  LAST  SHRINE', VIEW_W / 2, VIEW_H / 2 + 68);
   }
 
   private renderVictoryOverlay(ctx: CanvasRenderingContext2D, data: RenderContextData): void {
@@ -1437,8 +1437,8 @@ export class GameRenderer {
     ctx.fillText(`Sacred Shrines Kindled:  ${data.shrinesLit} / 3`, VIEW_W / 2, 454);
 
     ctx.fillStyle = '#fdf3dc';
-    ctx.font = '600 20px Cinzel, serif';
-    ctx.fillText('PRESS  ENTER  OR  CLICK  TO  PLAY  AGAIN', VIEW_W / 2, 548);
+    ctx.font = '600 19px Cinzel, serif';
+    ctx.fillText('TAP  OR  PRESS  ENTER  TO  PLAY  AGAIN', VIEW_W / 2, 548);
   }
 
   private renderVignette(ctx: CanvasRenderingContext2D, strength: number): void {
