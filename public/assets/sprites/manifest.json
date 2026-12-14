@@ -2,8 +2,8 @@
   "hero": {
     "file": "hero_strip.png",
     "frames": 8,
-    "cellW": 185,
-    "cellH": 158
+    "cellW": 157,
+    "cellH": 162
   },
   "wraith": {
     "file": "wraith_strip.png",

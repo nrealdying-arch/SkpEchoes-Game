@@ -58,6 +58,9 @@ export async function loadAllAssets(onProgress?: (ratio: number) => void): Promi
     ['prop_relic', `${base}assets/sprites/${manifest.props.prop_relic.file}`],
     ['prop_desk', `${base}assets/sprites/${manifest.props.prop_desk.file}`],
     ['prop_lamp', `${base}assets/sprites/${manifest.props.prop_lamp.file}`],
+    ['hud_skp_portrait', `${base}assets/sprites/hud_skp_portrait.png`],
+    ['hud_skp_crest', `${base}assets/sprites/hud_skp_crest.png`],
+    ['hud_skp_lantern', `${base}assets/sprites/hud_skp_lantern.png`],
   ];
 
   const images: Record<string, HTMLImageElement> = {};

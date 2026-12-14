@@ -517,7 +517,8 @@ export class Game {
       onDash: () => {
         this.audio.playDash();
         this.addShake(0.24);
-        this.spawnSparks(this.player.cx, this.player.cy, 16, '#f5c368', 240, true);
+        this.spawnSparks(this.player.cx, this.player.cy, 12, '#ff6fb5', 240, true);
+        this.spawnSparks(this.player.cx, this.player.cy, 12, '#5ce1ff', 240, true);
       },
       onPulse: () => this.triggerLightPulse(zone, enemies),
     });
@@ -587,8 +588,8 @@ export class Game {
     this.pulseWaves.push({ x: origin.x, y: origin.y, radius: 18, maxRadius: pulseRadius, alpha: 1 });
     this.audio.playPulse();
     this.addShake(0.32);
-    this.spawnSparks(origin.x, origin.y, 24, '#f5c368', 290, true);
-    this.spawnSparks(origin.x, origin.y, 14, '#67d8e8', 240, true);
+    this.spawnSparks(origin.x, origin.y, 22, '#ff6fb5', 290, true);
+    this.spawnSparks(origin.x, origin.y, 20, '#5ce1ff', 250, true);
 
     // 1. Reveal & shatter Shadow Barriers
     for (const b of zone.barriers) {
@@ -696,7 +697,8 @@ export class Game {
         this.hitstopTimer = e.type === 'boss' ? 0.065 : 0.048;
         this.addShake(e.type === 'boss' ? 0.36 : 0.24);
         this.audio.playHit(e.hp <= 0 || dmg > 1);
-        this.spawnSparks(e.x + e.w / 2, e.y + e.h * 0.45, 16, dmg > 1 ? '#f5c368' : '#67d8e8', 260, true);
+        this.spawnSparks(e.x + e.w / 2, e.y + e.h * 0.45, 10, '#ff6fb5', 260, true);
+        this.spawnSparks(e.x + e.w / 2, e.y + e.h * 0.45, 10, '#5ce1ff', 240, true);
 
         if (e.hp <= 0) {
           e.aiState = 'dead';

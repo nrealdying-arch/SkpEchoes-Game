@@ -140,7 +140,7 @@ export class GameRenderer {
     this.renderVignette(ctx, 0.42);
 
     // HUD & contextual overlays
-    this.renderHUD(ctx, data);
+    this.renderHUD(ctx, assets, data);
 
     if (data.zoneFade > 0.01) {
       ctx.fillStyle = `rgba(5, 7, 15, ${Math.min(1, data.zoneFade)})`;
@@ -705,13 +705,14 @@ export class GameRenderer {
     const drawW = meta.cellW * scale;
     const drawH = meta.cellH * scale;
 
-    // Dash afterimages
-    for (const af of player.afterimages) {
+    // Dash afterimages (Pink & Sky Blue SKP Spirit shimmer)
+    for (let i = 0; i < player.afterimages.length; i++) {
+      const af = player.afterimages[i];
       ctx.save();
-      ctx.globalAlpha = af.alpha * 0.55;
+      ctx.globalAlpha = af.alpha * 0.58;
       ctx.translate(af.x, af.y);
       ctx.scale(af.facing, 1);
-      ctx.filter = 'hue-rotate(155deg) brightness(1.4)';
+      ctx.filter = i % 2 === 0 ? 'brightness(1.45) saturate(1.5)' : 'hue-rotate(25deg) brightness(1.35)';
       ctx.drawImage(
         img,
         af.frame * meta.cellW,
@@ -754,7 +755,7 @@ export class GameRenderer {
     );
     ctx.restore();
 
-    // Extra crisp luminous Spirit Slash crescent VFX overlay
+    // Extra crisp luminous two-tone Pink & Sky-Blue SKP Spirit Slash crescent VFX overlay
     if (player.slash.active) {
       const progress = 1 - player.slash.timer / player.slash.duration;
       const alpha = Math.sin(progress * Math.PI);
@@ -764,18 +765,29 @@ export class GameRenderer {
       else if (player.slash.dir === 'up') ctx.rotate(-Math.PI / 2);
       else if (player.slash.dir === 'down') ctx.rotate(Math.PI / 2);
 
-      ctx.strokeStyle = `rgba(116, 236, 250, ${alpha * 0.9})`;
-      ctx.lineWidth = 7 * (1 - progress * 0.5);
-      ctx.shadowColor = '#f5c368';
-      ctx.shadowBlur = 16;
+      // Outer radiant pink arc
+      ctx.strokeStyle = `rgba(255, 110, 186, ${alpha * 0.95})`;
+      ctx.lineWidth = 8.5 * (1 - progress * 0.45);
+      ctx.shadowColor = '#ff5cb0';
+      ctx.shadowBlur = 18;
       ctx.beginPath();
-      ctx.arc(14, 0, 62, -1.15, 1.15);
+      ctx.arc(14, 0, 66, -1.18, 1.18);
       ctx.stroke();
 
-      ctx.strokeStyle = `rgba(255, 240, 185, ${alpha})`;
-      ctx.lineWidth = 3;
+      // Inner luminous sky-blue flame wave
+      ctx.strokeStyle = `rgba(98, 232, 255, ${alpha * 0.98})`;
+      ctx.lineWidth = 4.5 * (1 - progress * 0.35);
+      ctx.shadowColor = '#5ce1ff';
+      ctx.shadowBlur = 14;
       ctx.beginPath();
-      ctx.arc(18, 0, 56, -0.95, 0.95);
+      ctx.arc(18, 0, 56, -1.0, 1.0);
+      ctx.stroke();
+
+      // Crisp white-cyan core edge
+      ctx.strokeStyle = `rgba(240, 252, 255, ${alpha})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(20, 0, 51, -0.82, 0.82);
       ctx.stroke();
       ctx.restore();
     }
@@ -932,19 +944,33 @@ export class GameRenderer {
   private renderPulseWaves(ctx: CanvasRenderingContext2D, waves: PulseWave[]): void {
     for (const w of waves) {
       ctx.save();
-      ctx.strokeStyle = `rgba(255, 222, 138, ${w.alpha})`;
-      ctx.lineWidth = 6 * w.alpha;
-      ctx.shadowColor = '#67d8e8';
+      // Outer Pink SKP Spirit pulse wave
+      ctx.strokeStyle = `rgba(255, 114, 192, ${w.alpha})`;
+      ctx.lineWidth = 7 * w.alpha;
+      ctx.shadowColor = '#ff63b8';
       ctx.shadowBlur = 24;
       ctx.beginPath();
       ctx.arc(w.x, w.y, w.radius, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.strokeStyle = `rgba(103, 216, 232, ${w.alpha * 0.7})`;
-      ctx.lineWidth = 2.5;
+      // Inner Sky-Blue pulse wave
+      ctx.strokeStyle = `rgba(98, 232, 255, ${w.alpha * 0.92})`;
+      ctx.lineWidth = 3.5 * w.alpha;
+      ctx.shadowColor = '#5ce1ff';
+      ctx.shadowBlur = 18;
       ctx.beginPath();
-      ctx.arc(w.x, w.y, w.radius * 0.86, 0, Math.PI * 2);
+      ctx.arc(w.x, w.y, w.radius * 0.85, 0, Math.PI * 2);
       ctx.stroke();
+
+      // Subtle rose-cyan translucent inner wash
+      const grad = ctx.createRadialGradient(w.x, w.y, w.radius * 0.55, w.x, w.y, w.radius);
+      grad.addColorStop(0, 'rgba(98, 232, 255, 0)');
+      grad.addColorStop(0.75, `rgba(255, 114, 192, ${w.alpha * 0.14})`);
+      grad.addColorStop(1, 'rgba(98, 232, 255, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(w.x, w.y, w.radius, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
   }
@@ -971,22 +997,31 @@ export class GameRenderer {
     const lp = data.player.lanternPos;
     const pulseBoost = data.player.pulseGlowTimer > 0 ? 1 + (data.player.pulseGlowTimer / 1.8) * 0.65 : 1;
 
-    // Player's magical lantern light (warm golden core + soft wide twilight reach)
+    // The SKP Spirit's Pink & Sky-Blue magical lantern & spirit flame glow
     lights.push({
       x: lp.x,
       y: lp.y,
-      radius: 255 * pulseBoost,
+      radius: 265 * pulseBoost,
       intensity: 0.98,
-      color: '255, 198, 108',
+      color: '255, 128, 200',
       flicker: 0.035,
     });
     lights.push({
       x: lp.x,
       y: lp.y,
-      radius: 115 * pulseBoost,
-      intensity: 0.75,
-      color: '130, 224, 244',
-      flicker: 0.02,
+      radius: 145 * pulseBoost,
+      intensity: 0.86,
+      color: '104, 230, 255',
+      flicker: 0.025,
+    });
+    // Spirit head flame aura
+    lights.push({
+      x: data.player.cx,
+      y: data.player.y + 4,
+      radius: 105,
+      intensity: 0.62,
+      color: '140, 224, 255',
+      flicker: 0.04,
     });
 
     // Shrines
@@ -1065,55 +1100,83 @@ export class GameRenderer {
       }
     }
 
-    // Active pulse waves illuminate everything they pass!
+    // Active pulse waves illuminate everything in radiant Pink & Sky-Blue!
     for (const w of data.pulseWaves) {
       lights.push({
         x: w.x,
         y: w.y,
-        radius: Math.max(80, w.radius + 70),
-        intensity: w.alpha * 0.95,
-        color: '245, 215, 145',
+        radius: Math.max(85, w.radius + 75),
+        intensity: w.alpha * 0.96,
+        color: '255, 138, 210',
+      });
+      lights.push({
+        x: w.x,
+        y: w.y,
+        radius: Math.max(60, w.radius * 0.78),
+        intensity: w.alpha * 0.85,
+        color: '102, 232, 255',
       });
     }
 
     return lights;
   }
 
-  private renderHUD(ctx: CanvasRenderingContext2D, data: RenderContextData): void {
+  private renderHUD(ctx: CanvasRenderingContext2D, assets: GameAssets, data: RenderContextData): void {
     const p = data.player;
     ctx.save();
 
-    // Top-left Gothic Health Vessels & Lantern Energy
-    const baseX = 28;
-    const baseY = 26;
+    // Top-left Gothic SKP Spirit Portrait, Crest, Health Vessels & Pink-Blue Lantern Bar
+    const baseX = 24;
+    const baseY = 20;
+    const portR = 30;
+    const portCx = baseX + portR + 2;
+    const portCy = baseY + portR + 2;
 
-    // Ornate lantern emblem crest
-    ctx.fillStyle = 'rgba(10, 14, 28, 0.76)';
-    ctx.strokeStyle = 'rgba(245, 195, 104, 0.6)';
-    ctx.lineWidth = 1.6;
+    // Glowing Pink-Sky-Blue halo behind portrait
+    const halo = ctx.createRadialGradient(portCx, portCy, 10, portCx, portCy, portR + 10);
+    halo.addColorStop(0, 'rgba(98, 232, 255, 0.35)');
+    halo.addColorStop(0.65, 'rgba(255, 114, 192, 0.25)');
+    halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = halo;
     ctx.beginPath();
-    ctx.arc(baseX + 26, baseY + 26, 26, 0, Math.PI * 2);
+    ctx.arc(portCx, portCy, portR + 10, 0, Math.PI * 2);
     ctx.fill();
+
+    // SKP Spirit Portrait Medallion
+    ctx.fillStyle = 'rgba(10, 14, 28, 0.85)';
+    ctx.beginPath();
+    ctx.arc(portCx, portCy, portR, 0, Math.PI * 2);
+    ctx.fill();
+    if (assets.images.hud_skp_portrait) {
+      ctx.drawImage(assets.images.hud_skp_portrait, portCx - portR + 2, portCy - portR + 2, (portR - 2) * 2, (portR - 2) * 2);
+    }
+    const ringGrad = ctx.createLinearGradient(portCx - portR, portCy - portR, portCx + portR, portCy + portR);
+    ringGrad.addColorStop(0, '#62e8ff');
+    ringGrad.addColorStop(0.5, '#f5c368');
+    ringGrad.addColorStop(1, '#ff72c0');
+    ctx.strokeStyle = ringGrad;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(portCx, portCy, portR, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Glowing lantern energy core inside emblem
-    const eFrac = p.energy / p.maxEnergy;
-    const coreGrad = ctx.createRadialGradient(baseX + 26, baseY + 26, 2, baseX + 26, baseY + 26, 20);
-    coreGrad.addColorStop(0, '#fff7dc');
-    coreGrad.addColorStop(0.55, '#f5c368');
-    coreGrad.addColorStop(1, 'rgba(245, 195, 104, 0)');
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(baseX + 26, baseY + 26, 21, 0, Math.PI * 2);
-    ctx.clip();
-    ctx.fillStyle = coreGrad;
-    ctx.fillRect(baseX + 4, baseY + 4 + (1 - eFrac) * 44, 44, 44);
-    ctx.restore();
+    // Miniature golden SKP Shield Crest badge pinned at bottom-right of portrait
+    if (assets.images.hud_skp_crest) {
+      const crR = 13;
+      const crX = portCx + 21;
+      const crY = portCy + 20;
+      ctx.drawImage(assets.images.hud_skp_crest, crX - crR, crY - crR, crR * 2, crR * 2);
+      ctx.strokeStyle = '#f5c368';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(crX, crY, crR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
-    // Sculpted Health Vessels (5 gothic droplets/masks)
+    // Sculpted Health Vessels (5 SKP Pink-to-Sky-Blue spirit crystals)
     for (let i = 0; i < p.maxHp; i++) {
-      const vx = baseX + 70 + i * 32;
-      const vy = baseY + 14;
+      const vx = baseX + 86 + i * 32;
+      const vy = baseY + 18;
       const filled = i < p.hp;
       ctx.save();
       ctx.translate(vx, vy);
@@ -1123,52 +1186,64 @@ export class GameRenderer {
       ctx.bezierCurveTo(-11, 8, -11, -6, 0, -12);
       ctx.closePath();
       if (filled) {
-        const hg = ctx.createLinearGradient(0, -12, 0, 14);
-        hg.addColorStop(0, '#fff5e6');
-        hg.addColorStop(0.55, '#e87fa8');
-        hg.addColorStop(1, '#8c3a6c');
+        const hg = ctx.createLinearGradient(-8, -12, 8, 14);
+        hg.addColorStop(0, '#72eeff');
+        hg.addColorStop(0.5, '#ff7bc4');
+        hg.addColorStop(1, '#b83c82');
         ctx.fillStyle = hg;
-        ctx.shadowColor = 'rgba(232, 127, 168, 0.65)';
+        ctx.shadowColor = 'rgba(255, 114, 192, 0.7)';
         ctx.shadowBlur = 10;
       } else {
-        ctx.fillStyle = 'rgba(12, 16, 30, 0.72)';
+        ctx.fillStyle = 'rgba(12, 16, 30, 0.74)';
       }
       ctx.fill();
       ctx.shadowBlur = 0;
-      ctx.strokeStyle = filled ? '#f5c368' : 'rgba(150, 162, 192, 0.45)';
+      ctx.strokeStyle = filled ? '#f5c368' : 'rgba(150, 162, 192, 0.42)';
       ctx.lineWidth = 1.5;
       ctx.stroke();
       ctx.restore();
     }
 
-    // Lantern Energy Bar underneath vessels
-    const barX = baseX + 62;
-    const barY = baseY + 38;
-    const barW = 166;
-    const barH = 9;
-    ctx.fillStyle = 'rgba(10, 14, 28, 0.8)';
-    this.roundRect(ctx, barX, barY, barW, barH, 4);
+    // Pink-Blue Lantern Energy Bar + Lantern Icon underneath vessels
+    const eFrac = p.energy / p.maxEnergy;
+    const barX = baseX + 94;
+    const barY = baseY + 42;
+    const barW = 152;
+    const barH = 10;
+
+    if (assets.images.hud_skp_lantern) {
+      const lR = 11;
+      ctx.drawImage(assets.images.hud_skp_lantern, barX - 24, barY + barH / 2 - lR, lR * 2, lR * 2);
+      ctx.strokeStyle = 'rgba(245, 195, 104, 0.7)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.arc(barX - 13, barY + barH / 2, lR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = 'rgba(10, 14, 28, 0.84)';
+    this.roundRect(ctx, barX, barY, barW, barH, 5);
     ctx.fill();
     const eg = ctx.createLinearGradient(barX, barY, barX + barW, barY);
-    eg.addColorStop(0, '#67d8e8');
-    eg.addColorStop(0.55, '#f5c368');
-    eg.addColorStop(1, '#fff1be');
+    eg.addColorStop(0, '#5ce1ff');
+    eg.addColorStop(0.52, '#ff72c0');
+    eg.addColorStop(1, '#ffd6ee');
     ctx.fillStyle = eg;
-    this.roundRect(ctx, barX + 1, barY + 1, Math.max(0, (barW - 2) * eFrac), barH - 2, 3);
+    this.roundRect(ctx, barX + 1, barY + 1, Math.max(0, (barW - 2) * eFrac), barH - 2, 4);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(245, 195, 104, 0.55)';
+    ctx.strokeStyle = 'rgba(245, 195, 104, 0.6)';
     ctx.lineWidth = 1.2;
-    this.roundRect(ctx, barX, barY, barW, barH, 4);
+    this.roundRect(ctx, barX, barY, barW, barH, 5);
     ctx.stroke();
 
     // Ability badges
     ctx.font = '600 11px Cinzel, serif';
     ctx.textAlign = 'left';
-    ctx.fillStyle = p.energy >= 28 ? '#f5c368' : 'rgba(180,190,210,0.45)';
-    ctx.fillText('[K] PULSE', barX, barY + 24);
+    ctx.fillStyle = p.energy >= 28 ? '#ff88ca' : 'rgba(180,190,210,0.45)';
+    ctx.fillText('[K] PULSE', barX, barY + 25);
     if (p.hasDash) {
-      ctx.fillStyle = p.dashCooldown <= 0 ? '#67d8e8' : 'rgba(180,190,210,0.45)';
-      ctx.fillText('[L/SHIFT] DASH', barX + 78, barY + 24);
+      ctx.fillStyle = p.dashCooldown <= 0 ? '#62e8ff' : 'rgba(180,190,210,0.45)';
+      ctx.fillText('[L/SHIFT] DASH', barX + 78, barY + 25);
     }
 
     // Top-right Memory Echoes & Zone name indicator
