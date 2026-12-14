@@ -1,0 +1,48 @@
+{
+  "hero": {
+    "file": "hero_strip.png",
+    "frames": 8,
+    "cellW": 185,
+    "cellH": 158
+  },
+  "wraith": {
+    "file": "wraith_strip.png",
+    "frames": 4,
+    "cellW": 140,
+    "cellH": 173
+  },
+  "boss": {
+    "file": "boss_strip.png",
+    "frames": 4,
+    "cellW": 217,
+    "cellH": 252
+  },
+  "husk": {
+    "file": "enemy_husk.png",
+    "frames": 1,
+    "cellW": 132,
+    "cellH": 165
+  },
+  "props": {
+    "prop_shrine": {
+      "file": "prop_shrine.png",
+      "w": 96,
+      "h": 230
+    },
+    "prop_relic": {
+      "file": "prop_relic.png",
+      "w": 94,
+      "h": 175
+    },
+    "prop_desk": {
+      "file": "prop_desk.png",
+      "w": 129,
+      "h": 115
+    },
+    "prop_lamp": {
+      "file": "prop_lamp.png",
+      "w": 65,
+      "h": 220
+    }
+  }
+}
