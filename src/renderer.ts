@@ -958,23 +958,39 @@ export class GameRenderer {
           this.drawTelegraphWarning(ctx, e.x + e.w / 2, e.y - 16, time, '#b97aff');
         }
       } else if (e.type === 'boss') {
-        if (e.hurtFlash <= 0 && e.aiState !== 'stunned' && e.bossTint && e.bossTint !== 'none') {
-          ctx.filter = e.bossTint;
-        }
-        const img = assets.images.boss;
-        const meta = assets.manifest.boss;
-        const scale = 0.92;
-        const dw = meta.cellW * scale;
-        const dh = meta.cellH * scale;
-        let frame = 0;
-        if (e.aiState === 'telegraph' || e.aiState === 'bell_cast' || e.aiState === 'leap') frame = 1;
-        else if (e.aiState === 'attack') frame = 2;
-        else if (e.aiState === 'stunned') frame = 3;
+        const customImg = e.bossSpriteKey ? assets.images[e.bossSpriteKey] : undefined;
+        if (customImg) {
+          const dh = 215;
+          const dw = (customImg.width / customImg.height) * dh;
+          const hover = e.bossVariant === 4 || e.bossVariant === 6 ? Math.sin(time * 3.5) * 10 : Math.abs(Math.sin(e.animTimer * 4)) * 4;
+          const lean = e.aiState === 'telegraph' || e.aiState === 'bell_cast' ? -0.14 : e.aiState === 'attack' ? 0.18 : 0;
+          const sx = e.aiState === 'telegraph' ? 1.07 : e.aiState === 'attack' ? 1.12 : 1;
+          const sy = e.aiState === 'telegraph' ? 1.08 : e.aiState === 'attack' ? 0.92 : 1;
 
-        ctx.translate(e.x + e.w / 2, e.y + e.h);
-        ctx.scale(e.facing, 1);
-        ctx.drawImage(img, frame * meta.cellW, 0, meta.cellW, meta.cellH, -dw / 2, -dh + 8, dw, dh);
-        ctx.restore();
+          ctx.translate(e.x + e.w / 2, e.y + e.h - hover);
+          ctx.scale(-e.facing * sx, sy);
+          ctx.rotate(lean);
+          ctx.drawImage(customImg, -dw / 2, -dh + 12, dw, dh);
+          ctx.restore();
+        } else {
+          if (e.hurtFlash <= 0 && e.aiState !== 'stunned' && e.bossTint && e.bossTint !== 'none') {
+            ctx.filter = e.bossTint;
+          }
+          const img = assets.images.boss;
+          const meta = assets.manifest.boss;
+          const scale = 0.92;
+          const dw = meta.cellW * scale;
+          const dh = meta.cellH * scale;
+          let frame = 0;
+          if (e.aiState === 'telegraph' || e.aiState === 'bell_cast' || e.aiState === 'leap') frame = 1;
+          else if (e.aiState === 'attack') frame = 2;
+          else if (e.aiState === 'stunned') frame = 3;
+
+          ctx.translate(e.x + e.w / 2, e.y + e.h);
+          ctx.scale(e.facing, 1);
+          ctx.drawImage(img, frame * meta.cellW, 0, meta.cellW, meta.cellH, -dw / 2, -dh + 8, dw, dh);
+          ctx.restore();
+        }
 
         if (e.aiState === 'telegraph' || e.aiState === 'bell_cast') {
           this.drawTelegraphWarning(ctx, e.x + e.w / 2, e.y - 24, time, e.aiState === 'bell_cast' ? '#67d8e8' : '#e87fa8');

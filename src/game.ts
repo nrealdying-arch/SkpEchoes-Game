@@ -234,6 +234,7 @@ export class Game {
       bossName: s.bossName ?? 'THE WARDEN OF SILENCE',
       bossTint: s.bossTint,
       bossVariant: s.bossVariant ?? 3,
+      bossSpriteKey: s.bossSpriteKey,
       triggerX: s.triggerX ?? 1520,
     };
   }
@@ -1127,23 +1128,92 @@ export class Game {
       b.stateTimer -= dt;
       if (b.stateTimer <= 0) {
         this.audio.playPulse();
-        const extra = (b.bossVariant ?? 1) >= 5 ? 1 : 0;
-        const count = (b.phase === 2 ? 3 : 2) + extra;
-        for (let i = 0; i < count; i++) {
-          const spread = (i - (count - 1) / 2) * 0.22;
-          const baseAng = b.facing > 0 ? 0 : Math.PI;
-          const ang = baseAng + spread;
-          this.projectiles.push({
-            x: b.x + b.w / 2 + b.facing * 35,
-            y: b.y + b.h * 0.45,
-            vx: Math.cos(ang) * 350 * speedMult,
-            vy: Math.sin(ang) * 350 * speedMult,
-            radius: 11,
-            life: 2.8,
-            maxLife: 2.8,
-            color: '#e87fa8',
-            fromBoss: true,
-          });
+        const variant = b.bossVariant ?? 3;
+        if (variant === 2) {
+          // Stage 2: Discipline Proctor — Fast twin-row detention chain bolts
+          for (const rowY of [0.3, 0.72]) {
+            this.projectiles.push({
+              x: b.x + b.w / 2 + b.facing * 35,
+              y: b.y + b.h * rowY,
+              vx: b.facing * 440 * speedMult,
+              vy: 0,
+              radius: 10,
+              life: 2.5,
+              maxLife: 2.5,
+              color: '#62e8ff',
+              fromBoss: true,
+            });
+          }
+        } else if (variant === 4) {
+          // Stage 4: Archivist of Forgotten Tomes — Raining Archive Orbs from above
+          const dropCount = b.phase === 2 ? 5 : 3;
+          for (let i = 0; i < dropCount; i++) {
+            const rx = b.patrolMinX + 80 + ((b.patrolMaxX - b.patrolMinX - 160) * (i + 0.5)) / dropCount;
+            this.projectiles.push({
+              x: rx,
+              y: zone.groundY - 460,
+              vx: 0,
+              vy: 310 * speedMult,
+              radius: 12,
+              life: 2.8,
+              maxLife: 2.8,
+              color: '#38bdf8',
+              fromBoss: true,
+            });
+          }
+        } else if (variant === 5) {
+          // Stage 5: Phantom of the Brass Pendulum — Radial 6/8-way Clockwork Gear Burst
+          const spokes = b.phase === 2 ? 8 : 6;
+          for (let i = 0; i < spokes; i++) {
+            const ang = (i / spokes) * Math.PI * 2;
+            this.projectiles.push({
+              x: b.x + b.w / 2,
+              y: b.y + b.h * 0.45,
+              vx: Math.cos(ang) * 330 * speedMult,
+              vy: Math.sin(ang) * 330 * speedMult,
+              radius: 11,
+              life: 2.4,
+              maxLife: 2.4,
+              color: '#f5c368',
+              fromBoss: true,
+            });
+          }
+        } else if (variant === 6) {
+          // Stage 6: Sovereign of the Eclipse — Astral Starburst
+          const spokes = b.phase === 2 ? 10 : 7;
+          for (let i = 0; i < spokes; i++) {
+            const ang = (i / spokes) * Math.PI * 2 + this.time;
+            this.projectiles.push({
+              x: b.x + b.w / 2,
+              y: b.y + b.h * 0.42,
+              vx: Math.cos(ang) * 350 * speedMult,
+              vy: Math.sin(ang) * 350 * speedMult,
+              radius: 12,
+              life: 2.6,
+              maxLife: 2.6,
+              color: i % 2 === 0 ? '#ff6eba' : '#c084fc',
+              fromBoss: true,
+            });
+          }
+        } else {
+          // Stage 1 & 3: Classic Bell-Toll Shadow Fan
+          const count = b.phase === 2 ? 3 : 2;
+          for (let i = 0; i < count; i++) {
+            const spread = (i - (count - 1) / 2) * 0.24;
+            const baseAng = b.facing > 0 ? 0 : Math.PI;
+            const ang = baseAng + spread;
+            this.projectiles.push({
+              x: b.x + b.w / 2 + b.facing * 35,
+              y: b.y + b.h * 0.45,
+              vx: Math.cos(ang) * 350 * speedMult,
+              vy: Math.sin(ang) * 350 * speedMult,
+              radius: 11,
+              life: 2.8,
+              maxLife: 2.8,
+              color: '#e87fa8',
+              fromBoss: true,
+            });
+          }
         }
         b.aiState = 'recover';
         b.stateTimer = 0.62;

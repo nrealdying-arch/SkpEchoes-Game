@@ -165,6 +165,7 @@ export interface EnemySpawn {
   bossHp?: number;
   bossTint?: string;
   bossVariant?: number;
+  bossSpriteKey?: string;
   triggerX?: number;
 }
 
@@ -174,7 +175,7 @@ export interface ZoneData {
   subtitle: string;
   width: number;
   height: number;
-  bgKey: 'bg_zone1' | 'bg_zone2' | 'bg_zone3';
+  bgKey: 'bg_zone1' | 'bg_zone2' | 'bg_zone3' | 'bg_zone4' | 'bg_zone5' | 'bg_zone6';
   ambientDarkness: number;
   ambientTint: [number, number, number];
   groundY: number;
@@ -214,6 +215,7 @@ export interface Enemy {
   bossName?: string;
   bossTint?: string;
   bossVariant?: number;
+  bossSpriteKey?: string;
   triggerX?: number;
 }
 

@@ -38,12 +38,16 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+function tryLoadImage(src: string): Promise<HTMLImageElement | null> {
+  return loadImage(src).catch(() => null);
+}
+
 export async function loadAllAssets(onProgress?: (ratio: number) => void): Promise<GameAssets> {
   const base = import.meta.env.BASE_URL;
   const manifestRes = await fetch(`${base}assets/sprites/manifest.json`);
   const manifest = (await manifestRes.json()) as SpriteManifest;
 
-  const entries: Array<[string, string]> = [
+  const requiredEntries: Array<[string, string]> = [
     ['keyart_title', `${base}assets/art/keyart_title.jpg`],
     ['keyart_intro1', `${base}assets/art/keyart_intro1.jpg`],
     ['keyart_intro2', `${base}assets/art/keyart_intro2.jpg`],
@@ -63,13 +67,40 @@ export async function loadAllAssets(onProgress?: (ratio: number) => void): Promi
     ['hud_skp_lantern', `${base}assets/sprites/hud_skp_lantern.png`],
   ];
 
+  // Optional custom art for Stages 4-6 & Bosses 2-6 (gracefully falls back if not yet added)
+  const optionalEntries: Array<[string, string, string]> = [
+    ['bg_zone4', `${base}assets/art/bg_zone4.jpg`, 'bg_zone2'],
+    ['bg_zone5', `${base}assets/art/bg_zone5.jpg`, 'bg_zone1'],
+    ['bg_zone6', `${base}assets/art/bg_zone6.jpg`, 'bg_zone3'],
+    ['boss_2', `${base}assets/sprites/boss_2.png`, ''],
+    ['boss_3', `${base}assets/sprites/boss_3.png`, ''],
+    ['boss_4', `${base}assets/sprites/boss_4.png`, ''],
+    ['boss_5', `${base}assets/sprites/boss_5.png`, ''],
+    ['boss_6', `${base}assets/sprites/boss_6.png`, ''],
+  ];
+
   const images: Record<string, HTMLImageElement> = {};
+  const total = requiredEntries.length + optionalEntries.length;
   let loaded = 0;
+
   await Promise.all(
-    entries.map(async ([key, url]) => {
+    requiredEntries.map(async ([key, url]) => {
       images[key] = await loadImage(url);
       loaded++;
-      onProgress?.(loaded / entries.length);
+      onProgress?.(loaded / total);
+    })
+  );
+
+  await Promise.all(
+    optionalEntries.map(async ([key, url, fallbackKey]) => {
+      const img = await tryLoadImage(url);
+      if (img) {
+        images[key] = img;
+      } else if (fallbackKey && images[fallbackKey]) {
+        images[key] = images[fallbackKey];
+      }
+      loaded++;
+      onProgress?.(loaded / total);
     })
   );
 
