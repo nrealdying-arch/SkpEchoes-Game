@@ -1,6 +1,96 @@
 export type GameState = 'LOADING' | 'TITLE' | 'INTRO' | 'PLAYING' | 'PAUSED' | 'GAME_OVER' | 'VICTORY';
 
-export type ZoneId = 'zone1' | 'zone2' | 'zone3';
+export type ZoneId = 'zone1' | 'zone2' | 'zone3' | 'zone4' | 'zone5' | 'zone6';
+
+export type CharacterId = 'spirit' | 'blade' | 'aegis';
+
+export interface CharacterDef {
+  id: CharacterId;
+  name: string;
+  title: string;
+  skillName: string;
+  skillDesc: string;
+  maxHp: number;
+  moveSpeed: number;
+  slashDamage: number;
+  slashCooldown: number;
+  slashRange: number;
+  energyRegen: number;
+  pulseCost: number;
+  pulseRadius: number;
+  startsWithDash: boolean;
+  dashCooldown: number;
+  primaryColor: string;
+  secondaryColor: string;
+  spriteFilter: string;
+}
+
+export const CHARACTER_DEFS: Record<CharacterId, CharacterDef> = {
+  spirit: {
+    id: 'spirit',
+    name: 'SKP Spirit',
+    title: 'Rose-Sky Lantern',
+    skillName: 'Radiant Nova',
+    skillDesc: 'Wide 320px Pulse • 2 DMG • Fast Energy',
+    maxHp: 5,
+    moveSpeed: 325,
+    slashDamage: 1,
+    slashCooldown: 0.24,
+    slashRange: 94,
+    energyRegen: 9.0,
+    pulseCost: 24,
+    pulseRadius: 320,
+    startsWithDash: false,
+    dashCooldown: 0.42,
+    primaryColor: '#ff6eba',
+    secondaryColor: '#62e8ff',
+    spriteFilter: 'none',
+  },
+  blade: {
+    id: 'blade',
+    name: 'Kularb Blade',
+    title: 'Crimson Striker',
+    skillName: 'Rose Crescent Wave',
+    skillDesc: '2x Slash DMG • Starts w/ Dash • Energy Wave',
+    maxHp: 4,
+    moveSpeed: 385,
+    slashDamage: 2,
+    slashCooldown: 0.18,
+    slashRange: 108,
+    energyRegen: 7.5,
+    pulseCost: 26,
+    pulseRadius: 230,
+    startsWithDash: true,
+    dashCooldown: 0.3,
+    primaryColor: '#ff3b5c',
+    secondaryColor: '#ffd166',
+    spriteFilter: 'hue-rotate(-38deg) saturate(1.45) brightness(1.06)',
+  },
+  aegis: {
+    id: 'aegis',
+    name: 'Suankularb Aegis',
+    title: 'Azure Guardian',
+    skillName: 'Sanctuary Aegis',
+    skillDesc: '7 Max HP • Pulse Heals +1 HP & 2.5s Shield',
+    maxHp: 7,
+    moveSpeed: 290,
+    slashDamage: 1.5,
+    slashCooldown: 0.27,
+    slashRange: 102,
+    energyRegen: 7.0,
+    pulseCost: 36,
+    pulseRadius: 280,
+    startsWithDash: false,
+    dashCooldown: 0.46,
+    primaryColor: '#38bdf8',
+    secondaryColor: '#5eead4',
+    spriteFilter: 'hue-rotate(155deg) saturate(1.25) brightness(1.08)',
+  },
+};
+
+export const CHARACTER_ORDER: CharacterId[] = ['spirit', 'blade', 'aegis'];
+
+export const ALL_ZONES: ZoneId[] = ['zone1', 'zone2', 'zone3', 'zone4', 'zone5', 'zone6'];
 
 export interface Rect {
   x: number;
@@ -61,6 +151,7 @@ export interface ZonePortal extends Rect {
   spawnX: number;
   spawnY: number;
   label: string;
+  requiresBossDefeated?: boolean;
 }
 
 export interface EnemySpawn {
@@ -70,6 +161,11 @@ export interface EnemySpawn {
   y: number;
   patrolMinX: number;
   patrolMaxX: number;
+  bossName?: string;
+  bossHp?: number;
+  bossTint?: string;
+  bossVariant?: number;
+  triggerX?: number;
 }
 
 export interface ZoneData {
@@ -115,6 +211,10 @@ export interface Enemy {
   phase: 1 | 2;
   activated: boolean;
   hitThisSwing: boolean;
+  bossName?: string;
+  bossTint?: string;
+  bossVariant?: number;
+  triggerX?: number;
 }
 
 export interface Projectile {
@@ -127,6 +227,9 @@ export interface Projectile {
   maxLife: number;
   color: string;
   fromBoss?: boolean;
+  fromPlayer?: boolean;
+  damage?: number;
+  hitIds?: Set<string>;
 }
 
 export interface Particle {
@@ -156,6 +259,7 @@ export interface PulseWave {
   radius: number;
   maxRadius: number;
   alpha: number;
+  color?: string;
 }
 
 export interface FloatingToast {

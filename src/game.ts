@@ -4,6 +4,10 @@ import { InputState, Player } from './player';
 import { GameRenderer, VIEW_H, VIEW_W } from './renderer';
 import { MobileTouchControls } from './touchControls';
 import {
+  ALL_ZONES,
+  CHARACTER_DEFS,
+  CHARACTER_ORDER,
+  CharacterId,
   Enemy,
   EnemySpawn,
   FloatingToast,
@@ -34,7 +38,8 @@ export class Game {
   private playTime = 0;
   private lastFrame = 0;
 
-  // Intro state
+  // Character selection & Intro state
+  private selectedCharacter: CharacterId = 'spirit';
   private introSlide = 0;
   private introTimer = 0;
   private showControls = false;
@@ -43,7 +48,15 @@ export class Game {
   private world: Record<ZoneId, ZoneData> = createWorld();
   private currentZoneId: ZoneId = 'zone1';
   private player = new Player();
-  private enemiesByZone: Record<ZoneId, Enemy[]> = { zone1: [], zone2: [], zone3: [] };
+  private enemiesByZone: Record<ZoneId, Enemy[]> = {
+    zone1: [],
+    zone2: [],
+    zone3: [],
+    zone4: [],
+    zone5: [],
+    zone6: [],
+  };
+  private defeatedBosses = new Set<string>();
   private projectiles: Projectile[] = [];
   private particles: Particle[] = [];
   private pulseWaves: PulseWave[] = [];
@@ -121,19 +134,21 @@ export class Game {
     this.world = createWorld();
     this.currentZoneId = 'zone1';
     this.player = new Player();
+    this.player.applyCharacter(this.selectedCharacter);
     this.player.resetAt(160, 620);
     this.player.respawnZone = 'zone1';
     this.player.respawnX = 420;
     this.player.respawnY = 620;
     this.playTime = 0;
     this.bossDefeated = false;
+    this.defeatedBosses.clear();
     this.audio.setBossMode(false);
     this.projectiles = [];
     this.particles = [];
     this.pulseWaves = [];
     this.toast = null;
 
-    (['zone1', 'zone2', 'zone3'] as ZoneId[]).forEach((zid) => {
+    ALL_ZONES.forEach((zid) => {
       this.enemiesByZone[zid] = this.world[zid].enemySpawns.map((s) => this.spawnEnemy(s));
     });
     this.snapCamera();
@@ -192,7 +207,7 @@ export class Game {
         hitThisSwing: false,
       };
     }
-    // Mini-boss: The Warden of Silence
+    const bossHp = s.bossHp ?? 24;
     return {
       id: s.id,
       type: 'boss',
@@ -203,8 +218,8 @@ export class Game {
       w: 84,
       h: 168,
       facing: -1,
-      hp: 24,
-      maxHp: 24,
+      hp: bossHp,
+      maxHp: bossHp,
       patrolMinX: s.patrolMinX,
       patrolMaxX: s.patrolMaxX,
       baseY: s.y - 168,
@@ -216,7 +231,19 @@ export class Game {
       phase: 1,
       activated: false,
       hitThisSwing: false,
+      bossName: s.bossName ?? 'THE WARDEN OF SILENCE',
+      bossTint: s.bossTint,
+      bossVariant: s.bossVariant ?? 3,
+      triggerX: s.triggerX ?? 1520,
     };
+  }
+
+  private cycleCharacter(dir: -1 | 1): void {
+    const idx = CHARACTER_ORDER.indexOf(this.selectedCharacter);
+    const next = (idx + dir + CHARACTER_ORDER.length) % CHARACTER_ORDER.length;
+    this.selectedCharacter = CHARACTER_ORDER[next];
+    this.player.applyCharacter(this.selectedCharacter);
+    this.audio.playUI();
   }
 
   private bindInputs(): void {
@@ -240,6 +267,29 @@ export class Game {
       this.audio.unlock();
       if (this.state === 'TITLE') {
         e.preventDefault();
+        const rect = this.canvas.getBoundingClientRect();
+        const vx = ((e.clientX - rect.left) / rect.width) * VIEW_W;
+        const vy = ((e.clientY - rect.top) / rect.height) * VIEW_H;
+
+        // Check if user tapped one of the 3 character cards (y: 235..510)
+        const cardW = 310;
+        const gap = 36;
+        const startX = (VIEW_W - (cardW * 3 + gap * 2)) / 2;
+        if (vy >= 235 && vy <= 515 && !this.showControls) {
+          for (let i = 0; i < CHARACTER_ORDER.length; i++) {
+            const cx = startX + i * (cardW + gap);
+            if (vx >= cx && vx <= cx + cardW) {
+              const id = CHARACTER_ORDER[i];
+              this.selectedCharacter = id;
+              this.player.applyCharacter(id);
+              this.audio.playUI();
+              return;
+            }
+          }
+        }
+
+        // Otherwise start the game with the currently selected character
+        this.resetCampaign();
         this.startIntro();
         return;
       }
@@ -256,11 +306,9 @@ export class Game {
       if (this.state === 'VICTORY') {
         e.preventDefault();
         this.resetCampaign();
-        this.state = 'PLAYING';
-        this.zoneBannerTimer = 3.2;
+        this.state = 'TITLE';
         return;
       }
-      // Only treat mouse clicks as combat attacks (touch players use the dedicated virtual buttons!)
       if (e.pointerType === 'mouse') {
         if (e.button === 0) this.mouseLeftPressed = true;
         if (e.button === 2) this.mouseRightPressed = true;
@@ -282,7 +330,24 @@ export class Game {
       if (code === 'KeyH') {
         this.showControls = !this.showControls;
         this.audio.playUI();
+      } else if (code === 'ArrowLeft' || code === 'KeyA') {
+        this.cycleCharacter(-1);
+      } else if (code === 'ArrowRight' || code === 'KeyD') {
+        this.cycleCharacter(1);
+      } else if (code === 'Digit1') {
+        this.selectedCharacter = 'spirit';
+        this.player.applyCharacter('spirit');
+        this.audio.playUI();
+      } else if (code === 'Digit2') {
+        this.selectedCharacter = 'blade';
+        this.player.applyCharacter('blade');
+        this.audio.playUI();
+      } else if (code === 'Digit3') {
+        this.selectedCharacter = 'aegis';
+        this.player.applyCharacter('aegis');
+        this.audio.playUI();
       } else if (code === 'Enter' || code === 'Space') {
+        this.resetCampaign();
         this.startIntro();
       }
       return;
@@ -326,7 +391,7 @@ export class Game {
     if (this.state === 'VICTORY') {
       if (code === 'Enter' || code === 'Space') {
         this.resetCampaign();
-        this.beginPlaying();
+        this.state = 'TITLE';
       }
     }
   }
@@ -354,9 +419,10 @@ export class Game {
     this.state = 'PLAYING';
     this.zoneBannerTimer = 3.2;
     this.zoneFade = 0.85;
+    const def = CHARACTER_DEFS[this.selectedCharacter];
     this.showToast(
-      'The Wandering Lantern',
-      'Move with A/D, Jump with Space, Slash with J / Click, and unleash Light Pulse with K / Right-Click.'
+      `${def.name} — ${def.skillName}`,
+      `${def.skillDesc}  •  Press [K] / Right-Click to unleash your signature skill!`
     );
   }
 
@@ -366,10 +432,9 @@ export class Game {
     this.player.resetAt(this.player.respawnX, this.player.respawnY);
     this.projectiles = [];
     this.audio.setBossMode(false);
-    // Respawn living non-defeated enemies cleanly
-    (['zone1', 'zone2', 'zone3'] as ZoneId[]).forEach((zid) => {
+    ALL_ZONES.forEach((zid) => {
       this.enemiesByZone[zid] = this.world[zid].enemySpawns
-        .filter((s) => !(s.type === 'boss' && this.bossDefeated))
+        .filter((s) => !(s.type === 'boss' && this.defeatedBosses.has(s.id)))
         .map((s) => this.spawnEnemy(s));
     });
     this.state = 'PLAYING';
@@ -436,7 +501,6 @@ export class Game {
       this.updatePlaying(rawDt);
     }
 
-    // Clear per-frame pressed inputs
     this.pressedKeys.clear();
     this.mouseLeftPressed = false;
     this.mouseRightPressed = false;
@@ -446,10 +510,11 @@ export class Game {
     const shakeY = (Math.random() * 2 - 1) * shakeMag;
 
     const zone = this.world[this.currentZoneId];
-    const allZones = [this.world.zone1, this.world.zone2, this.world.zone3];
+    const allZones = ALL_ZONES.map((zid) => this.world[zid]);
     const memoriesCollected = allZones.reduce((acc, z) => acc + z.glyphs.filter((g) => g.collected).length, 0);
     const totalMemories = allZones.reduce((acc, z) => acc + z.glyphs.length, 0);
     const shrinesLit = allZones.reduce((acc, z) => acc + z.shrines.filter((s) => s.lit).length, 0);
+    const totalShrines = allZones.reduce((acc, z) => acc + z.shrines.length, 0);
 
     this.renderer.render(this.ctx, this.assets, {
       state: this.state,
@@ -457,6 +522,7 @@ export class Game {
       loadProgress: this.loadProgress,
       introSlide: this.introSlide,
       introTimer: this.introTimer,
+      selectedCharacter: this.selectedCharacter,
       zone,
       player: this.player,
       enemies: this.enemiesByZone[this.currentZoneId],
@@ -473,6 +539,7 @@ export class Game {
       memoriesCollected,
       totalMemories,
       shrinesLit,
+      totalShrines,
       playTime: this.playTime,
       muted: this.audio.muted,
       showControls: this.showControls,
@@ -483,7 +550,7 @@ export class Game {
     this.touchControls.syncUI({
       state: this.state,
       hasInteract: Boolean(this.nearbyPrompt),
-      canPulse: this.player.energy >= 28,
+      canPulse: this.player.energy >= this.player.characterDef.pulseCost,
       hasDash: this.player.hasDash,
       dashReady: this.player.dashCooldown <= 0,
       muted: this.audio.muted,
@@ -527,7 +594,6 @@ export class Game {
       if (this.toast.timer <= 0) this.toast = null;
     }
 
-    // Crisp combat hitstop freeze frames
     if (this.hitstopTimer > 0) {
       this.hitstopTimer -= dt;
       return;
@@ -537,7 +603,6 @@ export class Game {
     const enemies = this.enemiesByZone[this.currentZoneId];
     const input = this.readInput();
 
-    // Combine active solid platforms + unbroken shadow barriers as colliders
     const effectivePlatforms = [...zone.platforms];
     for (const b of zone.barriers) {
       if (!b.broken) {
@@ -545,10 +610,11 @@ export class Game {
       }
     }
 
-    // Lock left boss arena wall once Warden fight begins
+    // Lock left boss arena wall once any stage boss activates
     const boss = enemies.find((e) => e.type === 'boss' && e.activated && e.aiState !== 'dead');
     if (boss) {
-      effectivePlatforms.push({ x: 1410, y: 0, w: 32, h: zone.height, kind: 'stone' });
+      const lockX = Math.max(100, boss.patrolMinX - 55);
+      effectivePlatforms.push({ x: lockX, y: 0, w: 32, h: zone.height, kind: 'stone' });
     }
 
     this.player.update(dt, input, effectivePlatforms, zone.width, {
@@ -565,13 +631,12 @@ export class Game {
       onDash: () => {
         this.audio.playDash();
         this.addShake(0.24);
-        this.spawnSparks(this.player.cx, this.player.cy, 12, '#ff6fb5', 240, true);
-        this.spawnSparks(this.player.cx, this.player.cy, 12, '#5ce1ff', 240, true);
+        this.spawnSparks(this.player.cx, this.player.cy, 12, this.player.characterDef.primaryColor, 240, true);
+        this.spawnSparks(this.player.cx, this.player.cy, 12, this.player.characterDef.secondaryColor, 240, true);
       },
       onPulse: () => this.triggerLightPulse(zone, enemies),
     });
 
-    // Pitfall safety respawn on nearest ledge with minor damage
     if (this.player.y > zone.height + 60) {
       this.audio.playHurt();
       this.addShake(0.5);
@@ -580,7 +645,6 @@ export class Game {
         this.state = 'GAME_OVER';
         return;
       }
-      // Return player cleanly to zone checkpoint or entrance
       const litShrine = zone.shrines.find((s) => s.lit) ?? zone.shrines[0];
       const safeX = litShrine ? litShrine.x : 140;
       const safeY = litShrine ? litShrine.y - 10 : zone.groundY - 10;
@@ -591,18 +655,13 @@ export class Game {
       this.player.invulnTimer = 1.1;
     }
 
-    // Check Spirit Slash combat collisions
     if (this.player.slash.active) {
       this.checkSlashHits(zone, enemies);
     }
 
-    // Update enemies & boss
     this.updateEnemies(dt, zone, enemies);
+    this.updateProjectiles(dt, zone, enemies);
 
-    // Update projectiles
-    this.updateProjectiles(dt, zone);
-
-    // Update pulse waves & particles
     for (let i = this.pulseWaves.length - 1; i >= 0; i--) {
       const w = this.pulseWaves[i];
       w.radius += 780 * dt;
@@ -619,10 +678,7 @@ export class Game {
       if (p.life <= 0) this.particles.splice(i, 1);
     }
 
-    // Interactive world objects (Shrines, Relics, Memory Glyphs, Portals)
-    this.updateInteractions(zone, input);
-
-    // Smooth camera follow with directional look-ahead
+    this.updateInteractions(zone, enemies, input);
     this.updateCamera(dt, zone);
 
     if (this.player.hp <= 0) {
@@ -632,12 +688,47 @@ export class Game {
 
   private triggerLightPulse(zone: ZoneData, enemies: Enemy[]): void {
     const origin = this.player.lanternPos;
-    const pulseRadius = 310;
-    this.pulseWaves.push({ x: origin.x, y: origin.y, radius: 18, maxRadius: pulseRadius, alpha: 1 });
+    const def = this.player.characterDef;
+    const pulseRadius = def.pulseRadius;
+    this.pulseWaves.push({
+      x: origin.x,
+      y: origin.y,
+      radius: 18,
+      maxRadius: pulseRadius,
+      alpha: 1,
+      color: def.primaryColor,
+    });
     this.audio.playPulse();
     this.addShake(0.32);
-    this.spawnSparks(origin.x, origin.y, 22, '#ff6fb5', 290, true);
-    this.spawnSparks(origin.x, origin.y, 20, '#5ce1ff', 250, true);
+    this.spawnSparks(origin.x, origin.y, 22, def.primaryColor, 290, true);
+    this.spawnSparks(origin.x, origin.y, 20, def.secondaryColor, 250, true);
+
+    // Character-specific unique skill effects!
+    if (this.player.characterId === 'blade') {
+      // Kularb Blade: Launch piercing Rose Crescent Energy Wave!
+      this.projectiles.push({
+        x: this.player.cx + this.player.facing * 24,
+        y: this.player.cy,
+        vx: this.player.facing * 680,
+        vy: 0,
+        radius: 20,
+        life: 1.35,
+        maxLife: 1.35,
+        color: '#ff3b5c',
+        fromPlayer: true,
+        damage: 3,
+        hitIds: new Set<string>(),
+      });
+      this.audio.playSlash();
+    } else if (this.player.characterId === 'aegis') {
+      // Suankularb Aegis: Restore +1 HP & grant 2.5s Sanctuary Shield!
+      if (this.player.hp < this.player.maxHp) {
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + 1);
+      }
+      this.player.shieldTimer = 2.5;
+      this.audio.playShrine();
+      this.spawnSparks(this.player.cx, this.player.cy, 24, '#5eead4', 220, true);
+    }
 
     // 1. Reveal & shatter Shadow Barriers
     for (const b of zone.barriers) {
@@ -648,7 +739,7 @@ export class Game {
         this.audio.playHit(true);
         this.addShake(0.5);
         this.spawnSparks(b.x + b.w / 2, b.y + b.h / 2, 34, '#e87fa8', 320, true);
-        this.showToast('Shadow Seal Shattered', 'Your lantern pulse dissolves the creeping barrier guarding the main building.');
+        this.showToast('Shadow Seal Shattered', 'Your lantern pulse dissolves the creeping barrier.');
       }
     }
 
@@ -677,7 +768,8 @@ export class Game {
       }
     }
 
-    // 4. Stun shadow enemies & stagger Boss wind-ups!
+    // 4. Stun shadow enemies & stagger Boss wind-ups (+ Spirit Radiant Nova deals 2 DMG!)
+    const spiritPulseDmg = this.player.characterId === 'spirit' ? 2 : 0;
     for (const e of enemies) {
       if (e.aiState === 'dead') continue;
       const dist = Math.hypot(e.x + e.w / 2 - origin.x, e.y + e.h / 2 - origin.y);
@@ -687,29 +779,40 @@ export class Game {
             e.aiState = 'stunned';
             e.stateTimer = 2.6;
             e.vx = 0;
-            e.hp = Math.max(1, e.hp - 2);
+            e.hp = Math.max(1, e.hp - (2 + spiritPulseDmg));
             e.hurtFlash = 0.25;
             this.hitstopTimer = 0.085;
             this.addShake(0.65);
             this.audio.playHit(true);
             this.spawnSparks(e.x + e.w / 2, e.y + e.h * 0.45, 32, '#f5c368', 320, true);
           } else {
+            if (spiritPulseDmg > 0) e.hp = Math.max(1, e.hp - 1);
             e.hurtFlash = 0.14;
             this.spawnSparks(e.x + e.w / 2, e.y + e.h * 0.45, 10, '#f5c368', 180, true);
           }
         } else {
-          e.aiState = 'stunned';
-          e.stateTimer = 2.4;
-          e.vx = (e.x + e.w / 2 > origin.x ? 1 : -1) * 140;
-          e.hurtFlash = 0.2;
-          this.spawnSparks(e.x + e.w / 2, e.y + e.h * 0.4, 14, '#f5c368', 210, true);
+          if (spiritPulseDmg > 0) {
+            e.hp -= spiritPulseDmg;
+          }
+          if (e.hp <= 0) {
+            e.aiState = 'dead';
+            this.spawnSparks(e.x + e.w / 2, e.y + e.h / 2, 28, def.primaryColor, 280, true);
+            this.audio.playHit(true);
+          } else {
+            e.aiState = 'stunned';
+            e.stateTimer = 2.4;
+            e.vx = (e.x + e.w / 2 > origin.x ? 1 : -1) * 140;
+            e.hurtFlash = 0.2;
+            this.spawnSparks(e.x + e.w / 2, e.y + e.h * 0.4, 14, '#f5c368', 210, true);
+          }
         }
       }
     }
 
-    // 5. Dispel nearby shadow projectiles
+    // 5. Dispel nearby enemy shadow projectiles
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const pr = this.projectiles[i];
+      if (pr.fromPlayer) continue;
       if (Math.hypot(pr.x - origin.x, pr.y - origin.y) <= pulseRadius) {
         this.spawnSparks(pr.x, pr.y, 10, '#67d8e8', 170, true);
         this.projectiles.splice(i, 1);
@@ -719,14 +822,14 @@ export class Game {
 
   private checkSlashHits(zone: ZoneData, enemies: Enemy[]): void {
     const hb = this.player.slash.hitbox;
+    const baseDmg = this.player.characterDef.slashDamage;
     for (const e of enemies) {
       if (e.aiState === 'dead' || this.player.slash.hitIds.has(e.id)) continue;
       if (rectsOverlap(hb, e)) {
         this.player.slash.hitIds.add(e.id);
-        const dmg = e.aiState === 'stunned' ? 2 : 1;
+        const dmg = e.aiState === 'stunned' ? baseDmg * 2 : baseDmg;
         e.hp -= dmg;
         e.hurtFlash = 0.16;
-        // Siphon lantern energy on melee strike!
         this.player.energy = Math.min(this.player.maxEnergy, this.player.energy + 16);
 
         const knock = this.player.cx < e.x + e.w / 2 ? 1 : -1;
@@ -734,7 +837,6 @@ export class Game {
           e.vx = knock * 260;
           if (e.type === 'husk') e.vy = -120;
         }
-        // Hollow Knight-style down-slash pogo bounce!
         if (this.player.slash.dir === 'down') {
           this.player.vy = -530;
           this.player.airDashAvailable = true;
@@ -745,23 +847,23 @@ export class Game {
         this.hitstopTimer = e.type === 'boss' ? 0.065 : 0.048;
         this.addShake(e.type === 'boss' ? 0.36 : 0.24);
         this.audio.playHit(e.hp <= 0 || dmg > 1);
-        this.spawnSparks(e.x + e.w / 2, e.y + e.h * 0.45, 10, '#ff6fb5', 260, true);
-        this.spawnSparks(e.x + e.w / 2, e.y + e.h * 0.45, 10, '#5ce1ff', 240, true);
+        this.spawnSparks(e.x + e.w / 2, e.y + e.h * 0.45, 10, this.player.characterDef.primaryColor, 260, true);
+        this.spawnSparks(e.x + e.w / 2, e.y + e.h * 0.45, 10, this.player.characterDef.secondaryColor, 240, true);
 
         if (e.hp <= 0) {
           e.aiState = 'dead';
           this.spawnSparks(e.x + e.w / 2, e.y + e.h / 2, 36, '#e87fa8', 320, true);
           this.spawnSparks(e.x + e.w / 2, e.y + e.h / 2, 24, '#f5c368', 260, true);
           if (e.type === 'boss') {
-            this.onBossDefeated();
+            this.onBossDefeated(e);
           }
         }
       }
     }
 
-    // Also allow slashing projectiles back/away!
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const pr = this.projectiles[i];
+      if (pr.fromPlayer) continue;
       const prRect = { x: pr.x - pr.radius, y: pr.y - pr.radius, w: pr.radius * 2, h: pr.radius * 2 };
       if (rectsOverlap(hb, prRect)) {
         this.spawnSparks(pr.x, pr.y, 12, '#67d8e8', 200, true);
@@ -770,29 +872,40 @@ export class Game {
       }
     }
 
-    // Slashing a Shadow Barrier gives helpful visual feedback hinting Light Pulse
     for (const b of zone.barriers) {
       if (!b.broken && !this.player.slash.hitIds.has(b.id) && rectsOverlap(hb, b)) {
         this.player.slash.hitIds.add(b.id);
         this.audio.playTelegraph();
         this.spawnSparks(b.x + b.w / 2, this.player.cy, 10, '#e87fa8', 140, true);
-        this.showToast('Sealed by Shadow', 'Steel passes harmlessly—unleash a Light Pulse [K / Right-Click] to shatter the seal!', 3.2);
+        this.showToast('Sealed by Shadow', 'Unleash your Skill [K / Right-Click] to shatter the shadow seal!', 3.2);
       }
     }
   }
 
-  private onBossDefeated(): void {
-    this.bossDefeated = true;
+  private onBossDefeated(boss: Enemy): void {
+    this.defeatedBosses.add(boss.id);
     this.audio.setBossMode(false);
     this.audio.playShrine();
     this.addShake(0.9);
     this.hitstopTimer = 0.14;
     this.projectiles = [];
-    window.setTimeout(() => {
-      if (this.state === 'PLAYING') {
-        this.state = 'VICTORY';
-      }
-    }, 1500);
+    this.player.hp = this.player.maxHp;
+    this.player.energy = this.player.maxEnergy;
+
+    if (boss.id === 'boss_sovereign') {
+      this.bossDefeated = true;
+      window.setTimeout(() => {
+        if (this.state === 'PLAYING') {
+          this.state = 'VICTORY';
+        }
+      }, 1500);
+    } else {
+      this.showToast(
+        `Boss Vanquished: ${boss.bossName ?? 'Guardian'}!`,
+        'The passage to the next stage is now unsealed. Your health & energy are fully restored!',
+        5.5
+      );
+    }
   }
 
   private updateEnemies(dt: number, zone: ZoneData, enemies: Enemy[]): void {
@@ -827,7 +940,6 @@ export class Game {
         this.updateBossAI(dt, zone, e, dx, dist);
       }
 
-      // Contact damage check
       if (rectsOverlap(pRect, { x: e.x + 8, y: e.y + 8, w: e.w - 16, h: e.h - 12 })) {
         const knockDir = this.player.cx < e.x + e.w / 2 ? -1 : 1;
         if (this.player.takeDamage(1, knockDir)) {
@@ -926,15 +1038,16 @@ export class Game {
   }
 
   private updateBossAI(dt: number, zone: ZoneData, b: Enemy, dx: number, dist: number): void {
+    const triggerX = b.triggerX ?? 1520;
     if (!b.activated) {
-      if (this.player.cx > 1520) {
+      if (this.player.cx > triggerX) {
         b.activated = true;
         this.audio.setBossMode(true);
         this.audio.playBossSlam();
         this.addShake(0.5);
         this.showToast(
-          'The Warden of Silence',
-          'Blast the Warden with Light Pulse [K] during his wind-up to stagger him!',
+          b.bossName ?? 'THE WARDEN OF SILENCE',
+          'Blast the boss with your Skill [K] during wind-ups to stagger them!',
           4.5
         );
       }
@@ -942,11 +1055,11 @@ export class Game {
     }
 
     b.phase = b.hp <= b.maxHp * 0.5 ? 2 : 1;
-    const speedMult = b.phase === 2 ? 1.25 : 1.0;
+    const tierBoost = 1 + ((b.bossVariant ?? 3) - 1) * 0.06;
+    const speedMult = (b.phase === 2 ? 1.24 : 1.0) * tierBoost;
 
     if (b.aiState === 'patrol') {
       b.facing = dx >= 0 ? 1 : -1;
-      // Menacing stalk toward player
       if (Math.abs(dx) > 135) {
         b.x += b.facing * 135 * speedMult * dt;
       }
@@ -955,23 +1068,20 @@ export class Game {
 
       if (b.stateTimer <= 0) {
         const roll = Math.random();
-        if (dist < 260 && roll < 0.52) {
-          // Overhead Halberd Cleave
+        if (dist < 260 && roll < 0.5) {
           b.aiState = 'telegraph';
-          b.stateTimer = b.phase === 2 ? 0.58 : 0.72;
+          b.stateTimer = b.phase === 2 ? 0.55 : 0.7;
           b.hitThisSwing = false;
           this.audio.playTelegraph();
-        } else if (roll < 0.8) {
-          // Bell-Toll Twin Shadow Bolts
+        } else if (roll < 0.78) {
           b.aiState = 'bell_cast';
-          b.stateTimer = 0.7;
+          b.stateTimer = 0.68;
           this.audio.playTelegraph();
         } else {
-          // Shadow Leap Slam
           b.aiState = 'leap';
           b.stateTimer = 0.35;
           b.vy = -720;
-          b.vx = Math.max(-420, Math.min(420, dx * 1.45));
+          b.vx = Math.max(-440, Math.min(440, dx * 1.45));
           this.audio.playJump();
         }
       }
@@ -989,7 +1099,6 @@ export class Game {
       b.x += b.vx * dt;
       b.x = Math.max(b.patrolMinX, Math.min(b.patrolMaxX - b.w, b.x));
 
-      // Wide halberd cleave hitbox in front of boss
       if (!b.hitThisSwing) {
         const cleave: Rect = {
           x: b.facing > 0 ? b.x + b.w * 0.4 : b.x - 95,
@@ -1010,7 +1119,7 @@ export class Game {
 
       if (b.stateTimer <= 0) {
         b.aiState = 'recover';
-        b.stateTimer = b.phase === 2 ? 0.55 : 0.78;
+        b.stateTimer = b.phase === 2 ? 0.52 : 0.75;
         b.vx = 0;
       }
     } else if (b.aiState === 'bell_cast') {
@@ -1018,9 +1127,10 @@ export class Game {
       b.stateTimer -= dt;
       if (b.stateTimer <= 0) {
         this.audio.playPulse();
-        const count = b.phase === 2 ? 3 : 2;
+        const extra = (b.bossVariant ?? 1) >= 5 ? 1 : 0;
+        const count = (b.phase === 2 ? 3 : 2) + extra;
         for (let i = 0; i < count; i++) {
-          const spread = (i - (count - 1) / 2) * 0.24;
+          const spread = (i - (count - 1) / 2) * 0.22;
           const baseAng = b.facing > 0 ? 0 : Math.PI;
           const ang = baseAng + spread;
           this.projectiles.push({
@@ -1036,7 +1146,7 @@ export class Game {
           });
         }
         b.aiState = 'recover';
-        b.stateTimer = 0.65;
+        b.stateTimer = 0.62;
       }
     } else if (b.aiState === 'leap') {
       b.vy += 1750 * dt;
@@ -1050,7 +1160,6 @@ export class Game {
         this.audio.playBossSlam();
         this.addShake(0.65);
         this.spawnSparks(b.x + b.w / 2, zone.groundY, 26, '#e87fa8', 320, true);
-        // Send twin ground shadow shockwaves outward!
         for (const dir of [-1, 1]) {
           this.projectiles.push({
             x: b.x + b.w / 2 + dir * 24,
@@ -1065,18 +1174,18 @@ export class Game {
           });
         }
         b.aiState = 'recover';
-        b.stateTimer = 0.7;
+        b.stateTimer = 0.68;
       }
     } else if (b.aiState === 'recover') {
       b.stateTimer -= dt;
       if (b.stateTimer <= 0) {
         b.aiState = 'patrol';
-        b.stateTimer = b.phase === 2 ? 0.65 : 0.95;
+        b.stateTimer = b.phase === 2 ? 0.62 : 0.9;
       }
     }
   }
 
-  private updateProjectiles(dt: number, zone: ZoneData): void {
+  private updateProjectiles(dt: number, zone: ZoneData, enemies: Enemy[]): void {
     const pRect = { x: this.player.x, y: this.player.y, w: this.player.w, h: this.player.h };
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const pr = this.projectiles[i];
@@ -1090,6 +1199,29 @@ export class Game {
       }
 
       const prRect = { x: pr.x - pr.radius, y: pr.y - pr.radius, w: pr.radius * 2, h: pr.radius * 2 };
+
+      if (pr.fromPlayer) {
+        // Player projectile (e.g. Kularb Blade's Rose Crescent Wave) pierces enemies!
+        for (const e of enemies) {
+          if (e.aiState === 'dead' || pr.hitIds?.has(e.id)) continue;
+          if (rectsOverlap(prRect, e)) {
+            pr.hitIds?.add(e.id);
+            e.hp -= pr.damage ?? 2;
+            e.hurtFlash = 0.2;
+            this.audio.playHit(true);
+            this.spawnSparks(e.x + e.w / 2, e.y + e.h * 0.45, 16, pr.color, 250, true);
+            if (e.hp <= 0) {
+              e.aiState = 'dead';
+              this.spawnSparks(e.x + e.w / 2, e.y + e.h / 2, 32, '#ffd166', 300, true);
+              if (e.type === 'boss') {
+                this.onBossDefeated(e);
+              }
+            }
+          }
+        }
+        continue;
+      }
+
       if (rectsOverlap(pRect, prRect)) {
         const knockDir = pr.vx >= 0 ? 1 : -1;
         if (this.player.takeDamage(1, knockDir)) {
@@ -1102,10 +1234,9 @@ export class Game {
     }
   }
 
-  private updateInteractions(zone: ZoneData, input: InputState): void {
+  private updateInteractions(zone: ZoneData, enemies: Enemy[], input: InputState): void {
     this.nearbyPrompt = null;
 
-    // 1. Shrines (auto-light when close, [E] to rest & restore)
     for (const s of zone.shrines) {
       const dist = Math.hypot(this.player.cx - s.x, this.player.y + this.player.h - s.y);
       if (dist < 85) {
@@ -1134,7 +1265,6 @@ export class Game {
       }
     }
 
-    // 2. Ability Relic Pedestal (Lantern-Dash!)
     for (const r of zone.relics) {
       if (r.collected) continue;
       const dist = Math.hypot(this.player.cx - r.x, this.player.y + this.player.h - r.y);
@@ -1157,16 +1287,15 @@ export class Game {
       }
     }
 
-    // 3. Memory Glyphs (collect when revealed & touched)
     for (const g of zone.glyphs) {
       if (g.collected) continue;
       const dist = Math.hypot(this.player.cx - g.x, this.player.cy - g.y);
       if (!g.revealed && dist < 110) {
-        this.nearbyPrompt = 'Use Light Pulse [K] to Awaken Echo';
+        this.nearbyPrompt = 'Use Skill [K] to Awaken Echo';
       } else if (g.revealed && dist < 52) {
         g.collected = true;
         this.player.hp = this.player.maxHp;
-        this.player.maxEnergy = Math.min(130, this.player.maxEnergy + 10);
+        this.player.maxEnergy = Math.min(140, this.player.maxEnergy + 10);
         this.player.energy = this.player.maxEnergy;
         this.audio.playShrine();
         this.spawnSparks(g.x, g.y, 28, '#67d8e8', 230, true);
@@ -1175,13 +1304,17 @@ export class Game {
       }
     }
 
-    // 4. Zone Transition Portals
+    const stageBossAlive = enemies.some((e) => e.type === 'boss' && e.aiState !== 'dead');
     for (const pt of zone.portals) {
       if (rectsOverlap(this.player, pt)) {
-        this.nearbyPrompt = `[E] ${pt.label}`;
-        if (input.interactPressed) {
-          this.enterZone(pt.targetZone, pt.spawnX, pt.spawnY);
-          return;
+        if (pt.requiresBossDefeated && stageBossAlive) {
+          this.nearbyPrompt = 'Defeat Stage Boss to Unlock Passage';
+        } else {
+          this.nearbyPrompt = `[E] ${pt.label}`;
+          if (input.interactPressed) {
+            this.enterZone(pt.targetZone, pt.spawnX, pt.spawnY);
+            return;
+          }
         }
       }
     }

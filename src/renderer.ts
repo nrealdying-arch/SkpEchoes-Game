@@ -2,6 +2,9 @@ import { GameAssets } from './assets';
 import { AtmosphericLighting, LightSource } from './lighting';
 import { Player } from './player';
 import {
+  CHARACTER_DEFS,
+  CHARACTER_ORDER,
+  CharacterId,
   Enemy,
   FloatingToast,
   GameState,
@@ -18,6 +21,7 @@ export interface RenderContextData {
   loadProgress: number;
   introSlide: number;
   introTimer: number;
+  selectedCharacter: CharacterId;
   zone: ZoneData;
   player: Player;
   enemies: Enemy[];
@@ -34,6 +38,7 @@ export interface RenderContextData {
   memoriesCollected: number;
   totalMemories: number;
   shrinesLit: number;
+  totalShrines: number;
   playTime: number;
   muted: boolean;
   showControls: boolean;
@@ -85,7 +90,7 @@ export class GameRenderer {
     }
 
     if (data.state === 'TITLE') {
-      this.renderTitle(ctx, assets, data.time, data.showControls);
+      this.renderTitle(ctx, assets, data.time, data.showControls, data.selectedCharacter);
       ctx.restore();
       return;
     }
@@ -180,7 +185,7 @@ export class GameRenderer {
     ctx.fillText('Kindling the lantern...', VIEW_W / 2, by + 40);
   }
 
-  private renderTitle(ctx: CanvasRenderingContext2D, assets: GameAssets, time: number, showControls: boolean): void {
+  private renderTitle(ctx: CanvasRenderingContext2D, assets: GameAssets, time: number, showControls: boolean, selectedChar: CharacterId): void {
     const img = assets.images.keyart_title;
     // Gentle Ken Burns drift
     const scale = 1.04 + Math.sin(time * 0.25) * 0.025;
@@ -242,6 +247,94 @@ export class GameRenderer {
     ctx.font = 'italic 20px "Cormorant Garamond", serif';
     ctx.fillText('An Atmospheric Twilight Metroidvania', VIEW_W / 2, 208);
 
+    // 3 Selectable Hero Cards
+    const cardW = 310;
+    const cardH = 268;
+    const gap = 36;
+    const startX = (VIEW_W - (cardW * 3 + gap * 2)) / 2;
+    const cardY = 240;
+    const heroImg = assets.images.hero;
+    const heroMeta = assets.manifest.hero;
+
+    CHARACTER_ORDER.forEach((cid, i) => {
+      const def = CHARACTER_DEFS[cid];
+      const isSelected = cid === selectedChar;
+      const cx = startX + i * (cardW + gap);
+
+      ctx.save();
+      ctx.fillStyle = isSelected ? 'rgba(14, 20, 42, 0.90)' : 'rgba(8, 12, 26, 0.72)';
+      this.roundRect(ctx, cx, cardY, cardW, cardH, 14);
+      ctx.fill();
+
+      ctx.strokeStyle = isSelected ? def.primaryColor : 'rgba(180, 195, 225, 0.28)';
+      ctx.lineWidth = isSelected ? 2.6 : 1.2;
+      if (isSelected) {
+        ctx.shadowColor = def.primaryColor;
+        ctx.shadowBlur = 18;
+      }
+      this.roundRect(ctx, cx, cardY, cardW, cardH, 14);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Key badge [1] [2] [3]
+      ctx.textAlign = 'left';
+      ctx.fillStyle = isSelected ? def.secondaryColor : 'rgba(180, 195, 225, 0.55)';
+      ctx.font = '600 13px Cinzel, serif';
+      ctx.fillText(`[${i + 1}]`, cx + 14, cardY + 24);
+
+      if (isSelected) {
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#f5c368';
+        ctx.font = '700 12px Cinzel, serif';
+        ctx.fillText('★ SELECTED', cx + cardW - 14, cardY + 24);
+      }
+
+      // Character sprite preview
+      if (heroImg && heroMeta) {
+        const sc = 0.62;
+        const dw = heroMeta.cellW * sc;
+        const dh = heroMeta.cellH * sc;
+        ctx.save();
+        ctx.filter = def.spriteFilter;
+        const bob = isSelected ? Math.sin(time * 4) * 3 : 0;
+        ctx.drawImage(heroImg, 0, 0, heroMeta.cellW, heroMeta.cellH, cx + cardW / 2 - dw / 2, cardY + 22 + bob, dw, dh);
+        ctx.restore();
+      }
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = isSelected ? '#ffffff' : '#d5dcef';
+      ctx.font = '700 19px Cinzel, serif';
+      ctx.fillText(def.name.toUpperCase(), cx + cardW / 2, cardY + 150);
+
+      ctx.fillStyle = def.secondaryColor;
+      ctx.font = 'italic 15px "Cormorant Garamond", serif';
+      ctx.fillText(def.title, cx + cardW / 2, cardY + 172);
+
+      // Stats strip
+      ctx.fillStyle = '#f5c368';
+      ctx.font = '600 12px Cinzel, serif';
+      ctx.fillText(
+        `HP ${def.maxHp}  •  ATK ${def.slashDamage}  •  SPD ${Math.round((def.moveSpeed / 325) * 100)}%`,
+        cx + cardW / 2,
+        cardY + 198
+      );
+
+      // Skill box
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+      this.roundRect(ctx, cx + 14, cardY + 210, cardW - 28, 46, 8);
+      ctx.fill();
+
+      ctx.fillStyle = def.primaryColor;
+      ctx.font = '700 12px Cinzel, serif';
+      ctx.fillText(`SKILL: ${def.skillName.toUpperCase()}`, cx + cardW / 2, cardY + 228);
+
+      ctx.fillStyle = '#dce4f7';
+      ctx.font = '13px "Cormorant Garamond", serif';
+      ctx.fillText(def.skillDesc, cx + cardW / 2, cardY + 247);
+
+      ctx.restore();
+    });
+
     // Press Start prompt
     const pulse = 0.68 + 0.32 * Math.sin(time * 3.1);
     const btnY = 588;
@@ -258,7 +351,7 @@ export class GameRenderer {
 
     ctx.fillStyle = 'rgba(205, 214, 238, 0.72)';
     ctx.font = '16px "Cormorant Garamond", serif';
-    ctx.fillText('[H] Controls Guide   •   [M] Mute Audio', VIEW_W / 2, 658);
+    ctx.fillText('[←/→] or Tap Card to Choose Hero   •   [H] Controls   •   [M] Mute', VIEW_W / 2, 658);
 
     if (showControls) {
       this.renderControlsCard(ctx);
@@ -741,6 +834,8 @@ export class GameRenderer {
     const breath = player.grounded && Math.abs(player.vx) < 20 ? Math.sin(time * 3.5) * 1.8 : 0;
     if (player.hurtTimer > 0) {
       ctx.filter = 'brightness(2.2) saturate(0.2)';
+    } else if (player.characterDef.spriteFilter !== 'none') {
+      ctx.filter = player.characterDef.spriteFilter;
     }
     ctx.drawImage(
       img,
@@ -755,7 +850,23 @@ export class GameRenderer {
     );
     ctx.restore();
 
-    // Extra crisp luminous two-tone Pink & Sky-Blue SKP Spirit Slash crescent VFX overlay
+    // Sanctuary Aegis Shield visual aura
+    if (player.shieldTimer > 0) {
+      ctx.save();
+      const sPulse = 0.65 + 0.35 * Math.sin(time * 10);
+      ctx.strokeStyle = `rgba(94, 234, 212, ${0.85 * sPulse})`;
+      ctx.fillStyle = `rgba(56, 189, 248, ${0.14 * sPulse})`;
+      ctx.lineWidth = 3;
+      ctx.shadowColor = '#38bdf8';
+      ctx.shadowBlur = 16;
+      ctx.beginPath();
+      ctx.arc(player.cx, player.cy, 44 + Math.sin(time * 8) * 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Extra crisp luminous two-tone SKP Spirit Slash crescent VFX overlay
     if (player.slash.active) {
       const progress = 1 - player.slash.timer / player.slash.duration;
       const alpha = Math.sin(progress * Math.PI);
@@ -766,18 +877,20 @@ export class GameRenderer {
       else if (player.slash.dir === 'down') ctx.rotate(Math.PI / 2);
 
       // Outer radiant pink arc
-      ctx.strokeStyle = `rgba(255, 110, 186, ${alpha * 0.95})`;
+      ctx.strokeStyle = player.characterDef.primaryColor;
+      ctx.globalAlpha = alpha * 0.95;
       ctx.lineWidth = 8.5 * (1 - progress * 0.45);
-      ctx.shadowColor = '#ff5cb0';
+      ctx.shadowColor = player.characterDef.primaryColor;
       ctx.shadowBlur = 18;
       ctx.beginPath();
       ctx.arc(14, 0, 66, -1.18, 1.18);
       ctx.stroke();
 
       // Inner luminous sky-blue flame wave
-      ctx.strokeStyle = `rgba(98, 232, 255, ${alpha * 0.98})`;
+      ctx.strokeStyle = player.characterDef.secondaryColor;
+      ctx.globalAlpha = alpha * 0.98;
       ctx.lineWidth = 4.5 * (1 - progress * 0.35);
-      ctx.shadowColor = '#5ce1ff';
+      ctx.shadowColor = player.characterDef.secondaryColor;
       ctx.shadowBlur = 14;
       ctx.beginPath();
       ctx.arc(18, 0, 56, -1.0, 1.0);
@@ -845,6 +958,9 @@ export class GameRenderer {
           this.drawTelegraphWarning(ctx, e.x + e.w / 2, e.y - 16, time, '#b97aff');
         }
       } else if (e.type === 'boss') {
+        if (e.hurtFlash <= 0 && e.aiState !== 'stunned' && e.bossTint && e.bossTint !== 'none') {
+          ctx.filter = e.bossTint;
+        }
         const img = assets.images.boss;
         const meta = assets.manifest.boss;
         const scale = 0.92;
@@ -1239,11 +1355,11 @@ export class GameRenderer {
     // Ability badges
     ctx.font = '600 11px Cinzel, serif';
     ctx.textAlign = 'left';
-    ctx.fillStyle = p.energy >= 28 ? '#ff88ca' : 'rgba(180,190,210,0.45)';
-    ctx.fillText('[K] PULSE', barX, barY + 25);
+    ctx.fillStyle = p.energy >= p.characterDef.pulseCost ? p.characterDef.primaryColor : 'rgba(180,190,210,0.45)';
+    ctx.fillText(`[K] ${p.characterDef.skillName.toUpperCase()}`, barX, barY + 25);
     if (p.hasDash) {
       ctx.fillStyle = p.dashCooldown <= 0 ? '#62e8ff' : 'rgba(180,190,210,0.45)';
-      ctx.fillText('[L/SHIFT] DASH', barX + 78, barY + 25);
+      ctx.fillText('[L/SHIFT] DASH', barX + 165, barY + 25);
     }
 
     // Top-right Memory Echoes & Zone name indicator (offset neatly left of mobile utility buttons)
@@ -1336,7 +1452,7 @@ export class GameRenderer {
       ctx.textAlign = 'center';
       ctx.fillStyle = '#f6e8d2';
       ctx.font = '600 16px Cinzel, serif';
-      ctx.fillText('THE WARDEN OF SILENCE', VIEW_W / 2, by - 10);
+      ctx.fillText((boss.bossName ?? 'THE WARDEN OF SILENCE').toUpperCase(), VIEW_W / 2, by - 10);
 
       ctx.fillStyle = 'rgba(10, 8, 22, 0.85)';
       this.roundRect(ctx, bx, by, bw, 14, 7);
@@ -1434,7 +1550,7 @@ export class GameRenderer {
     ctx.fillStyle = '#e87fa8';
     ctx.fillText(`Memory Echoes Awakened:  ${data.memoriesCollected} / ${data.totalMemories}`, VIEW_W / 2, 420);
     ctx.fillStyle = '#f5c368';
-    ctx.fillText(`Sacred Shrines Kindled:  ${data.shrinesLit} / 3`, VIEW_W / 2, 454);
+    ctx.fillText(`Sacred Shrines Kindled:  ${data.shrinesLit} / ${data.totalShrines}   •   Hero: ${data.player.characterDef.name}`, VIEW_W / 2, 454);
 
     ctx.fillStyle = '#fdf3dc';
     ctx.font = '600 19px Cinzel, serif';

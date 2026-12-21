@@ -1,39 +1,34 @@
 import { ZoneData, ZoneId } from './types';
 
 export function createWorld(): Record<ZoneId, ZoneData> {
-  // Ground baseline Y = 610 on 1280x720 virtual screen (world height 720 or 900)
+  // ZONE 1: Twilight Gate & Shrine Courtyard — Boss 1: Gatekeeper Husk
   const zone1: ZoneData = {
     id: 'zone1',
     name: 'Twilight Gate & Shrine Courtyard',
-    subtitle: 'Zone I  •  Suankularb Entrance',
-    width: 2650,
+    subtitle: 'Stage 1 / 6  •  Suankularb Entrance',
+    width: 2850,
     height: 760,
     bgKey: 'bg_zone1',
-    ambientDarkness: 0.68,
+    ambientDarkness: 0.66,
     ambientTint: [8, 12, 30],
     groundY: 630,
     platforms: [
-      // Outer gate road & main courtyard floor
       { x: 0, y: 630, w: 920, h: 150, kind: 'stone', mossy: true },
-      // Small sunken drainage gap (140px)
       { x: 1060, y: 630, w: 720, h: 150, kind: 'stone', mossy: true },
-      // Raised pavilion steps & east gate courtyard
-      { x: 1780, y: 585, w: 870, h: 195, kind: 'stone', mossy: true },
+      { x: 1780, y: 585, w: 1070, h: 195, kind: 'stone', mossy: true },
 
-      // Elevated stepping stones & courtyard gazebo ledges
       { x: 640, y: 535, w: 185, h: 24, kind: 'oneway', mossy: true },
       { x: 905, y: 470, w: 190, h: 24, kind: 'oneway', mossy: true },
       { x: 1210, y: 515, w: 210, h: 24, kind: 'oneway', mossy: true },
       { x: 1475, y: 430, w: 225, h: 24, kind: 'oneway', mossy: true },
-      // High memory balcony over courtyard
       { x: 1120, y: 345, w: 240, h: 24, kind: 'oneway', mossy: true },
 
-      // Main building entry overhang (above Shadow Barrier at x=2280)
-      { x: 2230, y: 315, w: 420, h: 95, kind: 'corridor', mossy: true },
-      // Left boundary wall
+      // Boss arena tactical ledges
+      { x: 2050, y: 465, w: 170, h: 22, kind: 'oneway', mossy: true },
+      { x: 2420, y: 465, w: 170, h: 22, kind: 'oneway', mossy: true },
+
       { x: -40, y: 0, w: 40, h: 760, kind: 'stone' },
-      // Right boundary wall above portal
-      { x: 2645, y: 0, w: 40, h: 760, kind: 'stone' },
+      { x: 2845, y: 0, w: 40, h: 760, kind: 'stone' },
     ],
     shrines: [
       {
@@ -58,7 +53,7 @@ export function createWorld(): Record<ZoneId, ZoneData> {
     barriers: [
       {
         id: 'barrier_corridor_entry',
-        x: 2265,
+        x: 1835,
         y: 410,
         w: 44,
         h: 175,
@@ -73,69 +68,75 @@ export function createWorld(): Record<ZoneId, ZoneData> {
       { type: 'prop_desk', x: 735, y: 630, scale: 0.72 },
       { type: 'prop_lamp', x: 1150, y: 630, scale: 0.92 },
       { type: 'prop_desk', x: 1585, y: 630, scale: 0.72, flip: true },
-      { type: 'prop_lamp', x: 1935, y: 585, scale: 0.92 },
-      { type: 'prop_lamp', x: 2445, y: 585, scale: 0.9 },
+      { type: 'prop_lamp', x: 1960, y: 585, scale: 0.92 },
+      { type: 'prop_lamp', x: 2660, y: 585, scale: 0.92 },
     ],
     portals: [
       {
-        x: 2540,
+        x: 2735,
         y: 440,
         w: 95,
         h: 145,
         targetZone: 'zone2',
         spawnX: 115,
         spawnY: 620,
-        label: 'Enter Main Building Corridors',
+        label: 'Stage 2: Main Building Corridors',
+        requiresBossDefeated: true,
       },
     ],
     enemySpawns: [
       { id: 'z1_husk_1', type: 'husk', x: 1290, y: 630, patrolMinX: 1110, patrolMaxX: 1620 },
       { id: 'z1_wraith_1', type: 'wraith', x: 1560, y: 365, patrolMinX: 1360, patrolMaxX: 1760 },
-      { id: 'z1_husk_2', type: 'husk', x: 2050, y: 585, patrolMinX: 1840, patrolMaxX: 2210 },
+      {
+        id: 'boss_gatekeeper',
+        type: 'boss',
+        x: 2480,
+        y: 585,
+        patrolMinX: 1940,
+        patrolMaxX: 2710,
+        bossName: 'GATEKEEPER OF THE ROSE GATE',
+        bossHp: 16,
+        bossTint: 'hue-rotate(-20deg) saturate(1.2)',
+        bossVariant: 1,
+        triggerX: 1980,
+      },
     ],
   };
 
+  // ZONE 2: Whispering Corridors & Discipline Wing — Boss 2: Discipline Proctor
   const zone2: ZoneData = {
     id: 'zone2',
     name: 'Whispering Corridors & Discipline Wing',
-    subtitle: 'Zone II  •  Second Floor Hallways',
-    width: 2950,
+    subtitle: 'Stage 2 / 6  •  Second Floor Hallways',
+    width: 3150,
     height: 820,
     bgKey: 'bg_zone2',
-    ambientDarkness: 0.8,
+    ambientDarkness: 0.78,
     ambientTint: [6, 9, 24],
     groundY: 675,
     platforms: [
-      // Lower corridor floor left
       { x: 0, y: 675, w: 1180, h: 160, kind: 'corridor', mossy: true },
-      // Mid chasm (165px)
       { x: 1345, y: 675, w: 690, h: 160, kind: 'corridor', mossy: true },
-      // Lantern-Dash ability-gated chasm (295px wide!) -> leads to stairwell ascent
-      { x: 2330, y: 675, w: 620, h: 160, kind: 'corridor', mossy: true },
+      { x: 2290, y: 675, w: 860, h: 160, kind: 'corridor', mossy: true },
 
-      // Second-floor balcony platforms (multi-tier Metroidvania flow)
       { x: 350, y: 565, w: 220, h: 24, kind: 'oneway', mossy: true },
       { x: 640, y: 470, w: 340, h: 26, kind: 'corridor', mossy: true },
       { x: 1055, y: 550, w: 215, h: 24, kind: 'oneway', mossy: true },
 
-      // Upper discipline room alcove (hidden behind a Secret Wall revealed by Light Pulse!)
       { x: 80, y: 385, w: 460, h: 28, kind: 'corridor', mossy: true },
       { x: 475, y: 210, w: 38, h: 175, kind: 'secret_wall', id: 'secret_discipline_wall', revealed: false },
-      // Ceiling above secret room
       { x: 40, y: 185, w: 480, h: 30, kind: 'corridor' },
 
-      // Stepping ledges to upper-center Lantern-Dash Relic Shrine!
       { x: 1110, y: 425, w: 195, h: 24, kind: 'oneway', mossy: true },
-      { x: 1370, y: 345, w: 430, h: 28, kind: 'corridor', mossy: true }, // Relic pedestal sits here!
+      { x: 1370, y: 345, w: 430, h: 28, kind: 'corridor', mossy: true },
       { x: 1890, y: 455, w: 185, h: 24, kind: 'oneway', mossy: true },
 
-      // East stairwell ascending toward Zone 3 (reachable after crossing dash chasm)
-      { x: 2430, y: 575, w: 190, h: 24, kind: 'oneway', mossy: true },
-      { x: 2645, y: 475, w: 270, h: 28, kind: 'corridor', mossy: true },
+      // Boss arena ledges
+      { x: 2450, y: 540, w: 180, h: 22, kind: 'oneway', mossy: true },
+      { x: 2800, y: 540, w: 180, h: 22, kind: 'oneway', mossy: true },
 
-      // Boundaries
       { x: -40, y: 0, w: 40, h: 820, kind: 'corridor' },
-      { x: 2945, y: 0, w: 40, h: 820, kind: 'corridor' },
+      { x: 3145, y: 0, w: 40, h: 820, kind: 'corridor' },
     ],
     shrines: [
       {
@@ -152,7 +153,7 @@ export function createWorld(): Record<ZoneId, ZoneData> {
         x: 215,
         y: 330,
         title: 'Echo of the Silent Ledger',
-        lore: '“The Warden locked the upper stairwell to keep the twilight from escaping—forgetting that shadow breeds in locked rooms.”',
+        lore: '“The Proctor locked the upper stairwell to keep the twilight from escaping—forgetting that shadow breeds in locked rooms.”',
         revealed: true,
         collected: false,
       },
@@ -174,7 +175,8 @@ export function createWorld(): Record<ZoneId, ZoneData> {
       { type: 'prop_desk', x: 320, y: 385, scale: 0.7 },
       { type: 'prop_lamp', x: 1445, y: 675, scale: 0.88 },
       { type: 'prop_desk', x: 1740, y: 675, scale: 0.72 },
-      { type: 'prop_lamp', x: 2515, y: 675, scale: 0.88 },
+      { type: 'prop_lamp', x: 2380, y: 675, scale: 0.88 },
+      { type: 'prop_lamp', x: 2980, y: 675, scale: 0.88 },
     ],
     portals: [
       {
@@ -183,57 +185,64 @@ export function createWorld(): Record<ZoneId, ZoneData> {
         w: 75,
         h: 145,
         targetZone: 'zone1',
-        spawnX: 2475,
+        spawnX: 2640,
         spawnY: 575,
-        label: 'Return to Courtyard',
+        label: 'Return to Stage 1',
       },
       {
-        x: 2825,
-        y: 330,
+        x: 3035,
+        y: 530,
         w: 95,
         h: 145,
         targetZone: 'zone3',
         spawnX: 115,
         spawnY: 615,
-        label: 'Ascend to Rooftop Sanctuary',
+        label: 'Stage 3: Rooftop Sanctuary',
+        requiresBossDefeated: true,
       },
     ],
     enemySpawns: [
       { id: 'z2_husk_1', type: 'husk', x: 760, y: 675, patrolMinX: 520, patrolMaxX: 1080 },
       { id: 'z2_wraith_1', type: 'wraith', x: 910, y: 370, patrolMinX: 670, patrolMaxX: 1130 },
       { id: 'z2_husk_2', type: 'husk', x: 1650, y: 675, patrolMinX: 1400, patrolMaxX: 1960 },
-      { id: 'z2_wraith_2', type: 'wraith', x: 1840, y: 290, patrolMinX: 1620, patrolMaxX: 2040 },
-      { id: 'z2_wraith_3', type: 'wraith', x: 2560, y: 400, patrolMinX: 2360, patrolMaxX: 2780 },
+      {
+        id: 'boss_proctor',
+        type: 'boss',
+        x: 2820,
+        y: 675,
+        patrolMinX: 2340,
+        patrolMaxX: 3010,
+        bossName: 'THE DISCIPLINE PROCTOR',
+        bossHp: 20,
+        bossTint: 'hue-rotate(170deg) saturate(1.3)',
+        bossVariant: 2,
+        triggerX: 2350,
+      },
     ],
   };
 
+  // ZONE 3: Shattered Upper Wing & Rooftop — Boss 3: Warden of Silence
   const zone3: ZoneData = {
     id: 'zone3',
     name: 'Shattered Upper Wing & Rooftop',
-    subtitle: 'Zone III  •  Sanctuary of Silence',
-    width: 2520,
+    subtitle: 'Stage 3 / 6  •  Sanctuary of Silence',
+    width: 2620,
     height: 760,
     bgKey: 'bg_zone3',
     ambientDarkness: 0.66,
     ambientTint: [9, 11, 30],
     groundY: 630,
     platforms: [
-      // Arrival rooftop terrace
       { x: 0, y: 630, w: 500, h: 150, kind: 'roof', mossy: true },
-      // Dash gap #1 (270px)
       { x: 770, y: 600, w: 280, h: 180, kind: 'roof', mossy: true },
-      // High optional memory ledge above gap
       { x: 520, y: 465, w: 205, h: 24, kind: 'oneway', mossy: true },
-      // Pre-boss Shrine Terrace & Wide Moonlit Boss Arena (1120px wide!)
-      { x: 1210, y: 630, w: 1310, h: 150, kind: 'roof', mossy: true },
+      { x: 1210, y: 630, w: 1410, h: 150, kind: 'roof', mossy: true },
 
-      // Boss Arena aerial tactical ledges (great for dodging Warden's slam & pogoing!)
       { x: 1550, y: 495, w: 175, h: 22, kind: 'oneway', mossy: true },
       { x: 2060, y: 495, w: 175, h: 22, kind: 'oneway', mossy: true },
 
-      // Boundaries
       { x: -40, y: 0, w: 40, h: 760, kind: 'roof' },
-      { x: 2515, y: 0, w: 40, h: 760, kind: 'roof' },
+      { x: 2615, y: 0, w: 40, h: 760, kind: 'roof' },
     ],
     shrines: [
       {
@@ -261,7 +270,7 @@ export function createWorld(): Record<ZoneId, ZoneData> {
       { type: 'prop_lamp', x: 260, y: 630, scale: 0.92 },
       { type: 'prop_desk', x: 890, y: 600, scale: 0.72 },
       { type: 'prop_lamp', x: 1475, y: 630, scale: 0.94 },
-      { type: 'prop_lamp', x: 2375, y: 630, scale: 0.94 },
+      { type: 'prop_lamp', x: 2425, y: 630, scale: 0.94 },
     ],
     portals: [
       {
@@ -270,16 +279,319 @@ export function createWorld(): Record<ZoneId, ZoneData> {
         w: 75,
         h: 145,
         targetZone: 'zone2',
-        spawnX: 2740,
-        spawnY: 465,
-        label: 'Descend to Corridors',
+        spawnX: 2940,
+        spawnY: 660,
+        label: 'Return to Stage 2',
+      },
+      {
+        x: 2505,
+        y: 485,
+        w: 95,
+        h: 145,
+        targetZone: 'zone4',
+        spawnX: 115,
+        spawnY: 620,
+        label: 'Stage 4: Flooded Library Archives',
+        requiresBossDefeated: true,
       },
     ],
     enemySpawns: [
       { id: 'z3_wraith_1', type: 'wraith', x: 920, y: 460, patrolMinX: 740, patrolMaxX: 1120 },
-      { id: 'boss_warden', type: 'boss', x: 2140, y: 630, patrolMinX: 1490, patrolMaxX: 2420 },
+      {
+        id: 'boss_warden',
+        type: 'boss',
+        x: 2140,
+        y: 630,
+        patrolMinX: 1490,
+        patrolMaxX: 2450,
+        bossName: 'THE WARDEN OF SILENCE',
+        bossHp: 24,
+        bossTint: 'none',
+        bossVariant: 3,
+        triggerX: 1520,
+      },
     ],
   };
 
-  return { zone1, zone2, zone3 };
+  // ZONE 4: Flooded Library & Archive Halls — Boss 4: Archivist of Forgotten Tomes
+  const zone4: ZoneData = {
+    id: 'zone4',
+    name: 'Flooded Library & Archive Halls',
+    subtitle: 'Stage 4 / 6  •  Sunken Knowledge Wing',
+    width: 2800,
+    height: 780,
+    bgKey: 'bg_zone2',
+    ambientDarkness: 0.74,
+    ambientTint: [4, 18, 36],
+    groundY: 640,
+    platforms: [
+      { x: 0, y: 640, w: 680, h: 150, kind: 'corridor', mossy: true },
+      { x: 860, y: 640, w: 540, h: 150, kind: 'corridor', mossy: true },
+      { x: 1580, y: 640, w: 1220, h: 150, kind: 'corridor', mossy: true },
+
+      // Library bookshelf tiers
+      { x: 420, y: 520, w: 200, h: 24, kind: 'oneway', mossy: true },
+      { x: 690, y: 430, w: 220, h: 24, kind: 'oneway', mossy: true },
+      { x: 1020, y: 500, w: 210, h: 24, kind: 'oneway', mossy: true },
+      { x: 1320, y: 400, w: 220, h: 24, kind: 'oneway', mossy: true },
+
+      // Boss arena floating archive platforms
+      { x: 1850, y: 505, w: 185, h: 22, kind: 'oneway', mossy: true },
+      { x: 2260, y: 465, w: 195, h: 22, kind: 'oneway', mossy: true },
+
+      { x: -40, y: 0, w: 40, h: 780, kind: 'corridor' },
+      { x: 2795, y: 0, w: 40, h: 780, kind: 'corridor' },
+    ],
+    shrines: [
+      {
+        id: 'shrine_library',
+        x: 310,
+        y: 640,
+        name: 'Archive Reading Shrine',
+        lit: false,
+      },
+    ],
+    glyphs: [
+      {
+        id: 'glyph_library',
+        x: 1420,
+        y: 350,
+        title: 'Echo of Ink & Rain',
+        lore: '“Every exam paper and handwritten note sank beneath the archive floor—yet the Archivist still grades the silence.”',
+        revealed: false,
+        collected: false,
+      },
+    ],
+    barriers: [],
+    relics: [],
+    props: [
+      { type: 'prop_lamp', x: 180, y: 640, scale: 0.9 },
+      { type: 'prop_desk', x: 520, y: 640, scale: 0.72 },
+      { type: 'prop_desk', x: 1080, y: 640, scale: 0.72, flip: true },
+      { type: 'prop_lamp', x: 1710, y: 640, scale: 0.92 },
+      { type: 'prop_lamp', x: 2560, y: 640, scale: 0.92 },
+    ],
+    portals: [
+      {
+        x: 10,
+        y: 495,
+        w: 75,
+        h: 145,
+        targetZone: 'zone3',
+        spawnX: 2420,
+        spawnY: 620,
+        label: 'Return to Stage 3',
+      },
+      {
+        x: 2685,
+        y: 495,
+        w: 95,
+        h: 145,
+        targetZone: 'zone5',
+        spawnX: 115,
+        spawnY: 620,
+        label: 'Stage 5: Clocktower Ascent',
+        requiresBossDefeated: true,
+      },
+    ],
+    enemySpawns: [
+      { id: 'z4_husk_1', type: 'husk', x: 1060, y: 640, patrolMinX: 890, patrolMaxX: 1340 },
+      { id: 'z4_wraith_1', type: 'wraith', x: 780, y: 340, patrolMinX: 600, patrolMaxX: 1020 },
+      { id: 'z4_wraith_2', type: 'wraith', x: 1420, y: 310, patrolMinX: 1200, patrolMaxX: 1580 },
+      {
+        id: 'boss_archivist',
+        type: 'boss',
+        x: 2360,
+        y: 640,
+        patrolMinX: 1660,
+        patrolMaxX: 2630,
+        bossName: 'ARCHIVIST OF FORGOTTEN TOMES',
+        bossHp: 28,
+        bossTint: 'hue-rotate(115deg) saturate(1.4) brightness(1.08)',
+        bossVariant: 4,
+        triggerX: 1700,
+      },
+    ],
+  };
+
+  // ZONE 5: Clocktower Ascent & Bell Foundry — Boss 5: Phantom of the Brass Pendulum
+  const zone5: ZoneData = {
+    id: 'zone5',
+    name: 'Clocktower Ascent & Bell Foundry',
+    subtitle: 'Stage 5 / 6  •  Belfry of Twilight',
+    width: 2850,
+    height: 780,
+    bgKey: 'bg_zone1',
+    ambientDarkness: 0.72,
+    ambientTint: [26, 10, 20],
+    groundY: 640,
+    platforms: [
+      { x: 0, y: 640, w: 560, h: 150, kind: 'stone', mossy: true },
+      { x: 780, y: 590, w: 320, h: 200, kind: 'stone', mossy: true },
+      { x: 1300, y: 640, w: 1550, h: 150, kind: 'stone', mossy: true },
+
+      // Pendulum scaffolding ledges
+      { x: 480, y: 495, w: 210, h: 24, kind: 'oneway', mossy: true },
+      { x: 1060, y: 470, w: 200, h: 24, kind: 'oneway', mossy: true },
+      { x: 820, y: 365, w: 210, h: 24, kind: 'oneway', mossy: true },
+
+      // Boss arena high beams
+      { x: 1720, y: 490, w: 180, h: 22, kind: 'oneway', mossy: true },
+      { x: 2080, y: 420, w: 180, h: 22, kind: 'oneway', mossy: true },
+      { x: 2420, y: 490, w: 180, h: 22, kind: 'oneway', mossy: true },
+
+      { x: -40, y: 0, w: 40, h: 780, kind: 'stone' },
+      { x: 2845, y: 0, w: 40, h: 780, kind: 'stone' },
+    ],
+    shrines: [
+      {
+        id: 'shrine_clocktower',
+        x: 1410,
+        y: 640,
+        name: 'Belfry Ember Shrine',
+        lit: false,
+      },
+    ],
+    glyphs: [
+      {
+        id: 'glyph_clocktower',
+        x: 925,
+        y: 315,
+        title: 'Echo of the Stopped Hour',
+        lore: '“The great clock froze at 16:00—the hour the final bell never finished ringing.”',
+        revealed: false,
+        collected: false,
+      },
+    ],
+    barriers: [],
+    relics: [],
+    props: [
+      { type: 'prop_lamp', x: 210, y: 640, scale: 0.92 },
+      { type: 'prop_lamp', x: 940, y: 590, scale: 0.9 },
+      { type: 'prop_lamp', x: 1580, y: 640, scale: 0.94 },
+      { type: 'prop_lamp', x: 2620, y: 640, scale: 0.94 },
+    ],
+    portals: [
+      {
+        x: 10,
+        y: 495,
+        w: 75,
+        h: 145,
+        targetZone: 'zone4',
+        spawnX: 2590,
+        spawnY: 625,
+        label: 'Return to Stage 4',
+      },
+      {
+        x: 2735,
+        y: 495,
+        w: 95,
+        h: 145,
+        targetZone: 'zone6',
+        spawnX: 115,
+        spawnY: 620,
+        label: 'Stage 6: Astral Eclipse Sanctuary',
+        requiresBossDefeated: true,
+      },
+    ],
+    enemySpawns: [
+      { id: 'z5_husk_1', type: 'husk', x: 920, y: 590, patrolMinX: 800, patrolMaxX: 1060 },
+      { id: 'z5_wraith_1', type: 'wraith', x: 640, y: 380, patrolMinX: 460, patrolMaxX: 860 },
+      { id: 'z5_wraith_2', type: 'wraith', x: 1180, y: 340, patrolMinX: 1020, patrolMaxX: 1360 },
+      {
+        id: 'boss_pendulum',
+        type: 'boss',
+        x: 2360,
+        y: 640,
+        patrolMinX: 1580,
+        patrolMaxX: 2680,
+        bossName: 'PHANTOM OF THE BRASS PENDULUM',
+        bossHp: 32,
+        bossTint: 'hue-rotate(-55deg) saturate(1.6) brightness(1.1)',
+        bossVariant: 5,
+        triggerX: 1620,
+      },
+    ],
+  };
+
+  // ZONE 6: Astral Sanctuary of the Fallen School — Final Boss 6: Sovereign of the Eclipse
+  const zone6: ZoneData = {
+    id: 'zone6',
+    name: 'Astral Sanctuary of the Eclipse',
+    subtitle: 'Stage 6 / 6  •  Final Summit',
+    width: 2400,
+    height: 760,
+    bgKey: 'bg_zone3',
+    ambientDarkness: 0.72,
+    ambientTint: [20, 6, 34],
+    groundY: 630,
+    platforms: [
+      { x: 0, y: 630, w: 620, h: 150, kind: 'roof', mossy: true },
+      { x: 800, y: 630, w: 1600, h: 150, kind: 'roof', mossy: true },
+
+      // Final Boss grand arena platforms
+      { x: 1120, y: 495, w: 185, h: 22, kind: 'oneway', mossy: true },
+      { x: 1510, y: 410, w: 220, h: 22, kind: 'oneway', mossy: true },
+      { x: 1920, y: 495, w: 185, h: 22, kind: 'oneway', mossy: true },
+
+      { x: -40, y: 0, w: 40, h: 760, kind: 'roof' },
+      { x: 2395, y: 0, w: 40, h: 760, kind: 'roof' },
+    ],
+    shrines: [
+      {
+        id: 'shrine_eclipse',
+        x: 380,
+        y: 630,
+        name: 'Astral Summit Shrine',
+        lit: false,
+      },
+    ],
+    glyphs: [
+      {
+        id: 'glyph_eclipse',
+        x: 1620,
+        y: 355,
+        title: 'Echo of Dawn’s Promise',
+        lore: '“When the Sovereign falls, the rose-sky dawn shall return to Suankularb Pathumthani.”',
+        revealed: true,
+        collected: false,
+      },
+    ],
+    barriers: [],
+    relics: [],
+    props: [
+      { type: 'prop_lamp', x: 210, y: 630, scale: 0.95 },
+      { type: 'prop_lamp', x: 960, y: 630, scale: 0.95 },
+      { type: 'prop_lamp', x: 2220, y: 630, scale: 0.95 },
+    ],
+    portals: [
+      {
+        x: 10,
+        y: 485,
+        w: 75,
+        h: 145,
+        targetZone: 'zone5',
+        spawnX: 2630,
+        spawnY: 625,
+        label: 'Return to Stage 5',
+      },
+    ],
+    enemySpawns: [
+      {
+        id: 'boss_sovereign',
+        type: 'boss',
+        x: 1960,
+        y: 630,
+        patrolMinX: 920,
+        patrolMaxX: 2260,
+        bossName: 'SOVEREIGN OF THE ECLIPSE',
+        bossHp: 40,
+        bossTint: 'hue-rotate(255deg) saturate(1.7) brightness(1.15)',
+        bossVariant: 6,
+        triggerX: 1020,
+      },
+    ],
+  };
+
+  return { zone1, zone2, zone3, zone4, zone5, zone6 };
 }

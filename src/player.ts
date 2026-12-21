@@ -1,4 +1,4 @@
-import { Afterimage, Platform, Rect } from './types';
+import { Afterimage, CHARACTER_DEFS, CharacterDef, CharacterId, Platform, Rect, ZoneId } from './types';
 
 export interface InputState {
   left: boolean;
@@ -23,6 +23,9 @@ export interface SlashArc {
 }
 
 export class Player {
+  public characterId: CharacterId = 'spirit';
+  public characterDef: CharacterDef = CHARACTER_DEFS.spirit;
+
   public x = 140;
   public y = 550;
   public vx = 0;
@@ -43,6 +46,7 @@ export class Player {
   public dropThroughTimer = 0;
 
   public invulnTimer = 0;
+  public shieldTimer = 0;
   public hurtTimer = 0;
 
   public dashTimer = 0;
@@ -69,9 +73,19 @@ export class Player {
   public afterimages: Afterimage[] = [];
 
   // Respawn anchor
-  public respawnZone: 'zone1' | 'zone2' | 'zone3' = 'zone1';
+  public respawnZone: ZoneId = 'zone1';
   public respawnX = 420;
   public respawnY = 560;
+
+  public applyCharacter(id: CharacterId): void {
+    this.characterId = id;
+    this.characterDef = CHARACTER_DEFS[id];
+    this.maxHp = this.characterDef.maxHp;
+    this.hp = this.maxHp;
+    this.energy = this.maxEnergy;
+    this.hasDash = this.characterDef.startsWithDash;
+    this.shieldTimer = 0;
+  }
 
   public get cx(): number {
     return this.x + this.w * 0.5;
@@ -94,18 +108,20 @@ export class Player {
     this.hp = this.maxHp;
     this.energy = this.maxEnergy;
     this.invulnTimer = 0.8;
+    this.shieldTimer = 0;
     this.hurtTimer = 0;
     this.dashTimer = 0;
     this.slash.active = false;
   }
 
   public takeDamage(amount: number, knockDir: number): boolean {
-    if (this.invulnTimer > 0 || this.dashTimer > 0) return false;
+    if (this.invulnTimer > 0 || this.dashTimer > 0 || this.shieldTimer > 0) return false;
     this.hp = Math.max(0, this.hp - amount);
     this.invulnTimer = 1.05;
     this.hurtTimer = 0.24;
-    this.vx = knockDir * 320;
-    this.vy = -290;
+    const knockMult = this.characterId === 'aegis' ? 0.55 : 1;
+    this.vx = knockDir * 320 * knockMult;
+    this.vy = -290 * knockMult;
     this.squashX = 0.82;
     this.squashY = 1.2;
     return true;
@@ -127,6 +143,7 @@ export class Player {
   ): void {
     this.animTimer += dt;
     this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+    this.shieldTimer = Math.max(0, this.shieldTimer - dt);
     this.hurtTimer = Math.max(0, this.hurtTimer - dt);
     this.dashCooldown = Math.max(0, this.dashCooldown - dt);
     this.slashCooldown = Math.max(0, this.slashCooldown - dt);
@@ -135,7 +152,7 @@ export class Player {
     this.dropThroughTimer = Math.max(0, this.dropThroughTimer - dt);
 
     // Passive lantern energy regeneration
-    this.energy = Math.min(this.maxEnergy, this.energy + 7.5 * dt);
+    this.energy = Math.min(this.maxEnergy, this.energy + this.characterDef.energyRegen * dt);
 
     // Recover squash & stretch smoothly
     this.squashX += (1 - this.squashX) * Math.min(1, dt * 14);
@@ -168,7 +185,7 @@ export class Player {
     // Lantern-Dash initiation
     if (input.dashPressed && this.hasDash && this.dashCooldown <= 0 && this.airDashAvailable && this.hurtTimer <= 0) {
       this.dashTimer = 0.205;
-      this.dashCooldown = 0.42;
+      this.dashCooldown = this.characterDef.dashCooldown;
       if (!this.grounded) this.airDashAvailable = false;
       this.vx = this.facing * 830;
       this.vy = 0;
@@ -187,13 +204,14 @@ export class Player {
       this.slash.duration = 0.165;
       this.slash.dir = dir;
       this.slash.hitIds.clear();
-      this.slashCooldown = 0.25;
+      this.slashCooldown = this.characterDef.slashCooldown;
       callbacks.onSlash();
     }
 
-    // Light Pulse initiation
-    if (input.pulsePressed && this.pulseCooldown <= 0 && this.energy >= 28 && this.hurtTimer <= 0) {
-      this.energy -= 28;
+    // Character Unique Skill (Light Pulse)
+    const pulseCost = this.characterDef.pulseCost;
+    if (input.pulsePressed && this.pulseCooldown <= 0 && this.energy >= pulseCost && this.hurtTimer <= 0) {
+      this.energy -= pulseCost;
       this.pulseCooldown = 0.65;
       this.pulseGlowTimer = 1.8;
       this.squashX = 1.18;
@@ -218,7 +236,7 @@ export class Player {
     } else if (this.hurtTimer > 0) {
       this.vx *= Math.pow(0.08, dt);
     } else {
-      const targetVx = moveDir * 320;
+      const targetVx = moveDir * this.characterDef.moveSpeed;
       const accel = this.grounded ? 2600 : 1850;
       if (this.vx < targetVx) this.vx = Math.min(targetVx, this.vx + accel * dt);
       else if (this.vx > targetVx) this.vx = Math.max(targetVx, this.vx - accel * dt);
@@ -326,15 +344,16 @@ export class Player {
   private updateSlashHitbox(): void {
     const cx = this.cx;
     const cy = this.cy;
+    const r = this.characterDef.slashRange;
     switch (this.slash.dir) {
       case 'right':
-        this.slash.hitbox = { x: cx + 4, y: cy - 42, w: 94, h: 80 };
+        this.slash.hitbox = { x: cx + 4, y: cy - 42, w: r, h: 80 };
         break;
       case 'left':
-        this.slash.hitbox = { x: cx - 98, y: cy - 42, w: 94, h: 80 };
+        this.slash.hitbox = { x: cx - (r + 4), y: cy - 42, w: r, h: 80 };
         break;
       case 'up':
-        this.slash.hitbox = { x: cx - 48, y: cy - 96, w: 96, h: 78 };
+        this.slash.hitbox = { x: cx - 48, y: cy - (r + 2), w: 96, h: 78 };
         break;
       case 'down':
         this.slash.hitbox = { x: cx - 48, y: cy + 16, w: 96, h: 84 };
