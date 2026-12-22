@@ -80,8 +80,9 @@ export class GauntletRun {
     return Math.round(this.seconds * 10) / 10;
   }
 
+  /** Perfect dodges, with parries and deflected shots, which the stage rank values the same. */
   public get dodges(): number {
-    return this.rounds.reduce((sum, round) => sum + round.perfectDodges, 0);
+    return this.rounds.reduce((sum, round) => sum + round.perfectDodges + round.deflects, 0);
   }
 
   public get finishers(): number {

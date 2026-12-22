@@ -43,6 +43,12 @@ export class ArchetypeStance {
     return { switched: true, reason: 'ok' };
   }
 
+  /** Using another archetype's skill switches to it at once, whatever the switch cooldown. */
+  public switchForSkill(archetype: ArchetypeTag): boolean {
+    this.cooldown = 0;
+    return this.select(archetype).switched;
+  }
+
   public update(dt: number): void {
     this.cooldown = Math.max(0, this.cooldown - dt);
     this.pressTimer = Math.max(0, this.pressTimer - dt);

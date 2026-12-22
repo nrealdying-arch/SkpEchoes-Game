@@ -67,7 +67,7 @@ export function renderGauntletResultCard(
   ctx.fillStyle = '#c4b5fd';
   ctx.font = '600 16px system-ui, sans-serif';
   ctx.fillText(
-    `${modifier.name}  •  ${summary.rounds.length}/${summary.bossCount} bosses beaten  •  ${summary.dodges} perfect dodges`,
+    `${modifier.name}  •  ${summary.rounds.length}/${summary.bossCount} bosses beaten  •  ${summary.dodges} dodges & parries`,
     left,
     y + 78
   );

@@ -5,9 +5,14 @@ import type { StageMobSpawnSpec } from './config/monsters.config';
 import type { ArchetypeStance } from './game/archetypeStance';
 import type { ArenaGimmick } from './game/arenaGimmick';
 import { drawArenaGimmick } from './game/arenaGimmickRenderer';
-import { getCurrentWeakness, getTelegraphCue, getTelegraphProgress, LOCK_ON_FREEZE_AT } from './game/bossStateMachine';
+import { getCurrentWeakness, getTelegraphCue, getTelegraphProgress, isBeamBoss, LOCK_ON_FREEZE_AT } from './game/bossStateMachine';
 import type { CombatEffects } from './game/combatEffects';
 import type { ComboChain } from './game/comboChain';
+import { ECHO_ART_ORDER, type EchoArtsSnapshot } from './game/echoArts';
+import type { EchoRipples } from './game/echoRipples';
+import { drawEliteEffects } from './game/eliteMobs';
+import type { ResonanceGauge } from './game/resonanceGauge';
+import { PARRY_WINDOW_SECONDS } from './config/bosses.config';
 import type { EchoBuffs } from './game/echoBuffs';
 import type { GauntletRecord } from './game/gauntletRecords';
 import type { GauntletOptions, GauntletRun, GauntletSummary } from './game/echoGauntlet';
@@ -30,7 +35,7 @@ import {
   PulseWave,
   ZoneData,
 } from './types';
-import { ARCHETYPE_ACCENT, getBossHudBottom, renderBossHud } from './ui/bossHudOverlay';
+import { ARCHETYPE_ACCENT, ECHO_ART_KEY, getBossHudBottom, renderBossHud } from './ui/bossHudOverlay';
 import { renderEchoBuffPanel } from './ui/echoBuffPanel';
 import { renderGauntletResultCard } from './ui/gauntletResultCard';
 import { renderGauntletSetup, renderGauntletTitleButton } from './ui/gauntletSetupScreen';
@@ -50,6 +55,11 @@ export interface RenderContextData {
   particles: Particle[];
   pulseWaves: PulseWave[];
   effects: CombatEffects;
+  ripples: EchoRipples;
+  echoArts: EchoArtsSnapshot;
+  resonance: ResonanceGauge;
+  /** True while the on-screen buttons are in use. */
+  touch: boolean;
   stance: ArchetypeStance;
   arena: ArenaGimmick;
   combo: ComboChain;
@@ -174,6 +184,7 @@ export class GameRenderer {
     this.renderEnemies(ctx, assets, data.enemies, data.time, cx);
     this.renderPlayer(ctx, assets, data.player, data.time);
     this.renderProjectiles(ctx, data.projectiles);
+    data.ripples.draw(ctx);
     data.effects.draw(ctx);
     this.renderPulseWaves(ctx, data.pulseWaves);
     this.renderParticles(ctx, data.particles);
@@ -417,7 +428,7 @@ export class GameRenderer {
 
   private renderControlsCard(ctx: CanvasRenderingContext2D, centerX = VIEW_W / 2): void {
     const cw = 540;
-    const ch = 310;
+    const ch = 348;
     const x = centerX - cw / 2;
     const y = VIEW_H / 2 - ch / 2 + 25;
     ctx.fillStyle = 'rgba(8, 11, 24, 0.92)';
@@ -438,6 +449,8 @@ export class GameRenderer {
       ['J  or  Z  or  Left Click', 'Spirit Slash (Directional + Air Pogo)'],
       ['K  or  X  or  Right Click', 'Light Pulse (Stun, Reveal Glyphs & Seals)'],
       ['L  or  Shift  or  C', 'Lantern-Dash (Unlock in Zone II)'],
+      ['U / I / O  (Q: current)', 'Echo Arts: Ping, Slip, Slam'],
+      ['Slash as the ring closes', 'Parry Boss Swings & Beams, Deflect Shots'],
       ['E', 'Rest at Shrine / Enter Passage'],
       ['Esc  or  P', 'Pause Game'],
     ];
@@ -998,6 +1011,17 @@ export class GameRenderer {
     ctx.beginPath();
     ctx.arc(core.x, core.y, 19 * (1 + progress * 0.85), 0, Math.PI * 2);
     ctx.stroke();
+
+    // Strike now to parry: a swing, or a beam aimed at the player
+    const parryable = boss.aiState === 'telegraph' || (boss.lockOn && isBeamBoss(boss));
+    if (parryable && boss.stateTimer <= PARRY_WINDOW_SECONDS) {
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = '#ecfeff';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.arc(core.x, core.y, 46 + 60 * (boss.stateTimer / PARRY_WINDOW_SECONDS), 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -1008,6 +1032,11 @@ export class GameRenderer {
       const onScreen = e.x + e.w > viewX - 260 && e.x < viewX + VIEW_W + 260;
       if (e.wave) this.drawWaveMobMarker(ctx, e, e.wave);
       if (e.weaknessByPhase) this.drawAnomalyAura(ctx, e, time);
+      if (e.wave?.elite) {
+        const boss = enemies.find((other) => other.type === 'boss' && other.activated && other.aiState !== 'dead');
+        const target = boss ? { enemy: boss, core: this.getEnemyCore(boss) } : null;
+        drawEliteEffects(ctx, e, e.wave.elite, ARCHETYPE_ACCENT[e.wave.counterArchetype], target, time);
+      }
 
       ctx.save();
       if (e.hurtFlash > 0) {
@@ -1026,7 +1055,7 @@ export class GameRenderer {
         ctx.restore();
       } else if (e.type === 'husk') {
         const img = assets.images.husk;
-        const scale = 0.66;
+        const scale = 0.66 * (e.wave?.elite?.scale ?? 1);
         const dw = img.width * scale;
         const dh = img.height * scale;
         const bob = e.aiState === 'patrol' ? Math.abs(Math.sin(e.animTimer * 6)) * 5 : 0;
@@ -1043,7 +1072,7 @@ export class GameRenderer {
       } else if (e.type === 'wraith') {
         const img = assets.images.wraith;
         const meta = assets.manifest.wraith;
-        const scale = 0.66;
+        const scale = 0.66 * (e.wave?.elite?.scale ?? 1);
         const dw = meta.cellW * scale;
         const dh = meta.cellH * scale;
         let frame = Math.floor(e.animTimer * 4) % 2;
@@ -1190,6 +1219,15 @@ export class GameRenderer {
     ctx.stroke();
     ctx.globalAlpha = 0.22;
     ctx.fill();
+    if (mob.exposedTimer) {
+      // Exposed: heavy hits hurt it more
+      ctx.globalAlpha = 0.95;
+      ctx.strokeStyle = '#fde047';
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.ellipse(x, y, 50, 14, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -1545,6 +1583,14 @@ export class GameRenderer {
     }
 
     const boss = data.enemies.find((e) => e.type === 'boss' && e.activated && e.aiState !== 'dead');
+    // The boss HUD and the touch buttons have their own cooldown display
+    if (!boss && !data.touch) {
+      ECHO_ART_ORDER.forEach((tag, i) => {
+        const { shortLabel, isReady, remainingSec } = data.echoArts.slots[tag];
+        ctx.fillStyle = isReady ? ARCHETYPE_ACCENT[tag] : 'rgba(180,190,210,0.45)';
+        ctx.fillText(`[${ECHO_ART_KEY[tag]}] ${isReady ? shortLabel : `${remainingSec.toFixed(1)}s`}`, barX + i * 74, barY + 43);
+      });
+    }
 
     // Top-right Memory Echoes & Zone name indicator (offset neatly left of mobile utility buttons)
     ctx.textAlign = 'right';

@@ -1,5 +1,6 @@
 import {
   BOSS_PHASES,
+  LOCK_ON_STYLE,
   MAX_STAGGER,
   STAGGER_SECONDS,
   STAGGERED_DAMAGE,
@@ -88,6 +89,10 @@ export function getBossPacing(boss: BossHealth & Pick<Enemy, 'tempo'>): BossPaci
     castSeconds: current.telegraphMs / 1000,
     restSeconds: current.attackCooldownMs / 1000 - SWING_RECOVER_SECONDS[phase],
   };
+}
+
+export function isBeamBoss(boss: Pick<Enemy, 'bossVariant'>): boolean {
+  return LOCK_ON_STYLE[(boss.bossVariant ?? 3) as StageId] === 'beam';
 }
 
 /** The aim follows the player until this share of the wind-up, then stays put so they can dodge. */

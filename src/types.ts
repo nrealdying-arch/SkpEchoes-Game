@@ -223,6 +223,11 @@ export interface Enemy {
   triggerX?: number;
   /** Set on mobs that join a boss fight. */
   wave?: StageMobSpawnSpec;
+  /** An elite's shield, worn down before its HP. */
+  shieldHp?: number;
+  maxShieldHp?: number;
+  /** Seconds a wave mob still takes extra damage from heavy hits. */
+  exposedTimer?: number;
   /** Boss stagger bar, 0 to MAX_STAGGER. */
   stagger?: number;
   /** Full length of the current boss wind-up, set when it starts. */

@@ -115,6 +115,11 @@ export class SoundEngine {
     this.playSweep('sine', 1174.66, 1174.66, 0.01, 0.13, 0.115, 0.065);
   }
 
+  public playParry(): void {
+    this.playSweep('triangle', 1480, 2217, 0.05, 0.2, 0.18);
+    this.playSweep('square', 520, 260, 0.06, 0.08, 0.09);
+  }
+
   private playSweep(
     type: OscillatorType,
     from: number,

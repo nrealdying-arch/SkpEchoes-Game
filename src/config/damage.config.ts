@@ -13,7 +13,7 @@ export const PLAYER_DAMAGE = {
 
 /** A wave mob's HP: three swings of the weakest hero, or two of the archetype that counters it. */
 export const WAVE_MOB_HP = 3;
-export const WAVE_COUNTER_MULTIPLIER = 1.5;
+export const WAVE_COUNTER_MULTIPLIER = 1.55;
 /** Wave mobs near the player take this share of an attack that landed on something else. */
 export const WAVE_SPLASH_RATIO = 0.65;
 export const WAVE_SPLASH_RADIUS = 288;
