@@ -39,7 +39,8 @@ interface ImpactBurst {
   age: number;
 }
 
-interface FinisherFlash {
+interface CoreFlash {
+  glow: CoreFlashGlow;
   x: number;
   y: number;
   age: number;
@@ -52,6 +53,11 @@ const BURST_STYLE = {
   perfect: { seconds: 0.44, ring: '#facc15', spark: '#c084fc', growth: 3.3 },
 };
 
+/** Colours from the middle of a core flash to its faded edge. */
+type CoreFlashGlow = readonly [string, string, string];
+const FINISHER_GLOW: CoreFlashGlow = ['#fff7d6', '#facc15', 'rgba(250, 204, 21, 0)'];
+const PARRY_GLOW: CoreFlashGlow = ['#ffffff', '#67e8f9', 'rgba(103, 232, 249, 0)'];
+
 const SPARK_ANGLES = [0, 1, 2, 3, 4, 5].map((i) => (i / 6) * Math.PI * 2 + 0.3);
 
 /** Short-lived visuals for boss beams and for shots that hit or were dodged. */
@@ -59,7 +65,7 @@ export class CombatEffects {
   private beams: Beam[] = [];
   private bursts: ImpactBurst[] = [];
   private flashAge = FLASH_SECONDS;
-  private finisherFlash: FinisherFlash | null = null;
+  private coreFlash: CoreFlash | null = null;
   public popups: CombatPopup[] = [];
 
   /** Strength of the perfect-dodge screen flash, 1 to 0. */
@@ -78,20 +84,31 @@ export class CombatEffects {
 
   /** Gold flash on the boss's core; a stronger one lasts longer. */
   public spawnFinisherFlash(x: number, y: number, strength: number): void {
-    this.finisherFlash = { x, y, age: 0, seconds: FINISHER_FLASH_SECONDS * strength };
+    this.coreFlash = { x, y, age: 0, seconds: FINISHER_FLASH_SECONDS * strength, glow: FINISHER_GLOW };
   }
 
-  /** Keeps the finisher flash on the core of a moving boss. */
+  /** Cyan flash on the boss's core, with the stagger gained shown where the attack was met. */
+  public parry(core: { x: number; y: number }, x: number, y: number, label: string, stagger: number): void {
+    this.coreFlash = { ...core, age: 0, seconds: FINISHER_FLASH_SECONDS * 1.2, glow: PARRY_GLOW };
+    this.spawnBurst(x, y, 'perfect');
+    this.addStaggerPopup(x, y, stagger > 0 ? `${label} +${stagger} STAGGER` : label);
+  }
+
+  /** Keeps the flash on the core of a moving boss. */
   public followCore(x: number, y: number): void {
-    if (!this.finisherFlash) return;
-    this.finisherFlash.x = x;
-    this.finisherFlash.y = y;
+    if (!this.coreFlash) return;
+    this.coreFlash.x = x;
+    this.coreFlash.y = y;
   }
 
   public perfectDodge(x: number, y: number, stagger: number): void {
     this.spawnBurst(x, y, 'perfect');
     this.flashAge = 0;
-    this.popups.push({ kind: 'stagger', text: `+${stagger} STAGGER`, detail: '', isWeaknessMatch: false, x, y: y - 24, age: 0, seconds: 0.95 });
+    this.addStaggerPopup(x, y, `+${stagger} STAGGER`);
+  }
+
+  private addStaggerPopup(x: number, y: number, text: string): void {
+    this.popups.push({ kind: 'stagger', text, detail: '', isWeaknessMatch: false, x, y: y - 24, age: 0, seconds: 0.95 });
   }
 
   public crit(x: number, y: number, damage: number, archetype: ArchetypeTag, bonus: StaggeredDamage): void {
@@ -103,7 +120,7 @@ export class CombatEffects {
 
   public update(dt: number): void {
     this.flashAge += dt;
-    if (this.finisherFlash && (this.finisherFlash.age += dt) >= this.finisherFlash.seconds) this.finisherFlash = null;
+    if (this.coreFlash && (this.coreFlash.age += dt) >= this.coreFlash.seconds) this.coreFlash = null;
     for (const popup of this.popups) {
       popup.age += dt;
       popup.y -= RISE_SPEED[popup.kind] * dt;
@@ -120,14 +137,14 @@ export class CombatEffects {
     this.bursts = [];
     this.popups = [];
     this.flashAge = FLASH_SECONDS;
-    this.finisherFlash = null;
+    this.coreFlash = null;
   }
 
   public draw(ctx: CanvasRenderingContext2D): void {
     ctx.save();
     for (const beam of this.beams) this.drawBeam(ctx, beam);
     for (const burst of this.bursts) this.drawBurst(ctx, burst);
-    if (this.finisherFlash) this.drawFinisherFlash(ctx, this.finisherFlash);
+    if (this.coreFlash) this.drawCoreFlash(ctx, this.coreFlash);
     ctx.restore();
   }
 
@@ -151,13 +168,13 @@ export class CombatEffects {
     ctx.stroke();
   }
 
-  private drawFinisherFlash(ctx: CanvasRenderingContext2D, flash: FinisherFlash): void {
+  private drawCoreFlash(ctx: CanvasRenderingContext2D, flash: CoreFlash): void {
     const t = flash.age / flash.seconds;
     const radius = 0.65 * UNIT * (0.65 + t * 2.1);
     const glow = ctx.createRadialGradient(flash.x, flash.y, 0, flash.x, flash.y, radius);
-    glow.addColorStop(0, '#fff7d6');
-    glow.addColorStop(0.45, '#facc15');
-    glow.addColorStop(1, 'rgba(250, 204, 21, 0)');
+    glow.addColorStop(0, flash.glow[0]);
+    glow.addColorStop(0.45, flash.glow[1]);
+    glow.addColorStop(1, flash.glow[2]);
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = 0.92 * (1 - t);
     ctx.fillStyle = glow;

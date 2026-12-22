@@ -1,3 +1,4 @@
+import { PARRY_REST_SECONDS, PARRY_WINDOW_SECONDS } from './config/bosses.config';
 import { Afterimage, CHARACTER_DEFS, CharacterDef, CharacterId, Platform, Rect, ZoneId } from './types';
 
 export interface InputState {
@@ -25,6 +26,10 @@ export interface SlashArc {
 const DASH_GUARD_SECONDS = 0.35;
 const PERFECT_DODGE_WINDOW = 0.16;
 const PERFECT_DODGE_COOLDOWN = 0.35;
+const DASH_SECONDS = 0.205;
+const DASH_SPEED = 830;
+/** Phase Slip protects for longer than a normal dash. */
+const PHASE_SLIP_GUARD_SECONDS = 0.42;
 
 export class Player {
   public characterId: CharacterId = 'spirit';
@@ -64,6 +69,8 @@ export class Player {
   public airDashAvailable = true;
 
   public slashCooldown = 0;
+  private parryTimer = 0;
+  private sinceLastSlash = PARRY_REST_SECONDS;
   public slash: SlashArc = {
     active: false,
     timer: 0,
@@ -132,10 +139,37 @@ export class Player {
     this.perfectDodgeTimer = 0;
     this.perfectDodgeCooldown = 0;
     this.slash.active = false;
+    this.parryTimer = 0;
   }
 
   public get invulnerable(): boolean {
     return this.invulnTimer > 0 || this.dashGuardTimer > 0 || this.shieldTimer > 0;
+  }
+
+  /** True just after a deliberate slash; mashing or holding the button never opens the parry window. */
+  public get parrying(): boolean {
+    return this.parryTimer > 0;
+  }
+
+  /** Ends the parry window and protects the player from the rest of the parried attack. */
+  public finishParry(guardSeconds: number): void {
+    this.parryTimer = 0;
+    this.invulnTimer = Math.max(this.invulnTimer, guardSeconds);
+  }
+
+  /** A dash that any hero can make, even without the dash relic. */
+  public phaseSlip(): void {
+    this.startDash(PHASE_SLIP_GUARD_SECONDS);
+  }
+
+  private startDash(guardSeconds: number): void {
+    this.dashTimer = DASH_SECONDS;
+    this.dashGuardTimer = guardSeconds;
+    this.perfectDodgeTimer = PERFECT_DODGE_WINDOW;
+    this.vx = this.facing * DASH_SPEED;
+    this.vy = 0;
+    this.squashX = 1.28;
+    this.squashY = 0.78;
   }
 
   /** True once per well-timed dash, when a shot arrives just after the dash began. */
@@ -181,6 +215,8 @@ export class Player {
     this.perfectDodgeTimer = Math.max(0, this.perfectDodgeTimer - dt);
     this.perfectDodgeCooldown = Math.max(0, this.perfectDodgeCooldown - dt);
     this.slashCooldown = Math.max(0, this.slashCooldown - dt);
+    this.parryTimer = Math.max(0, this.parryTimer - dt);
+    this.sinceLastSlash += dt;
     this.pulseCooldown = Math.max(0, this.pulseCooldown - dt);
     this.pulseGlowTimer = Math.max(0, this.pulseGlowTimer - dt);
     this.dropThroughTimer = Math.max(0, this.dropThroughTimer - dt);
@@ -218,15 +254,9 @@ export class Player {
 
     // Lantern-Dash initiation
     if (input.dashPressed && this.hasDash && this.dashCooldown <= 0 && this.airDashAvailable && this.hurtTimer <= 0) {
-      this.dashTimer = 0.205;
-      this.dashGuardTimer = DASH_GUARD_SECONDS;
-      this.perfectDodgeTimer = PERFECT_DODGE_WINDOW;
+      this.startDash(DASH_GUARD_SECONDS);
       this.dashCooldown = this.characterDef.dashCooldown;
       if (!this.grounded) this.airDashAvailable = false;
-      this.vx = this.facing * 830;
-      this.vy = 0;
-      this.squashX = 1.28;
-      this.squashY = 0.78;
       callbacks.onDash();
     }
 
@@ -235,6 +265,8 @@ export class Player {
       let dir: 'left' | 'right' | 'up' | 'down' = this.facing > 0 ? 'right' : 'left';
       if (input.up) dir = 'up';
       else if (input.down && !this.grounded) dir = 'down';
+      if (this.sinceLastSlash >= PARRY_REST_SECONDS) this.parryTimer = PARRY_WINDOW_SECONDS;
+      this.sinceLastSlash = 0;
       this.slash.active = true;
       this.slash.timer = 0.165;
       this.slash.duration = 0.165;
@@ -258,7 +290,7 @@ export class Player {
     // Horizontal velocity
     if (this.dashTimer > 0) {
       this.dashTimer -= dt;
-      this.vx = this.facing * 830;
+      this.vx = this.facing * DASH_SPEED;
       this.vy = 0;
       if (Math.random() < 0.75) {
         this.afterimages.push({

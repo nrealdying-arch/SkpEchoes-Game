@@ -10,6 +10,8 @@ export interface StageStats {
   hazardsDodged: number;
   hazardHitsTaken: number;
   perfectDodges: number;
+  /** Parried swings and beams, and shots sent back. */
+  deflects: number;
   staggers: number;
   finishers: number;
   switches: Record<ArchetypeTag, number>;
@@ -37,6 +39,7 @@ export function createStageStats(): StageStats {
     hazardsDodged: 0,
     hazardHitsTaken: 0,
     perfectDodges: 0,
+    deflects: 0,
     staggers: 0,
     finishers: 0,
     switches: { heavy: 0, mobility: 0, scan: 0 },
@@ -54,6 +57,7 @@ export function getStageRank(stats: StageStats): StageRank {
     stats.hazardsDodged * 20 +
     stats.finishers * 25 +
     stats.perfectDodges * 15 +
+    stats.deflects * 15 +
     stats.staggers * 12 +
     Math.min(countSwitches(stats) * 5, 30);
   if (score >= 120) return 'S';
