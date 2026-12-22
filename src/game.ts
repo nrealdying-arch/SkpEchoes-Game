@@ -80,6 +80,7 @@ import { hitTestEchoBuffPanel, type EchoBuffHit } from './ui/echoBuffPanel';
 import { hitTestGauntletResult, type GauntletResultAction } from './ui/gauntletResultCard';
 import { hitTestGauntletSetup, hitTestGauntletTitleButton, type GauntletSetupHit } from './ui/gauntletSetupScreen';
 import { hitTestStageClearCard, type StageClearAction } from './ui/stageClearCard';
+import { toCardPoint } from './ui/cardScale';
 import { createWorld } from './world';
 
 /** A boss behind its gate can't be hurt yet. */
@@ -495,7 +496,7 @@ export class Game {
       }
       if (this.state === 'GAUNTLET_RESULT') {
         e.preventDefault();
-        const point = this.toViewPoint(e);
+        const point = toCardPoint(this.toViewPoint(e), this.smallScreen.matches);
         const action = hitTestGauntletResult(point.x, point.y, VIEW_W, VIEW_H);
         if (action) this.chooseGauntletResultAction(action);
         return;
@@ -528,7 +529,7 @@ export class Game {
       }
       if (this.state === 'STAGE_CLEAR' && this.stageClear) {
         e.preventDefault();
-        const point = this.toViewPoint(e);
+        const point = toCardPoint(this.toViewPoint(e), this.smallScreen.matches);
         const action = hitTestStageClearCard(this.stageClear, point.x, point.y, VIEW_W, VIEW_H);
         if (action) this.chooseStageClearAction(action);
         return;
