@@ -78,6 +78,14 @@ function isAsleep(e: Enemy): boolean {
   return e.type === 'boss' && !e.activated;
 }
 
+/** Keys pressed in a form field, or while composing text, are not for the game. */
+function isTyping(e: KeyboardEvent): boolean {
+  if (e.isComposing) return true;
+  const target = e.target;
+  if (!(target instanceof HTMLElement)) return false;
+  return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
+}
+
 function rectsOverlap(a: Rect, b: Rect): boolean {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
@@ -378,6 +386,7 @@ export class Game {
 
   private bindInputs(): void {
     window.addEventListener('keydown', (e) => {
+      if (isTyping(e)) return;
       const code = e.code;
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) {
         e.preventDefault();
@@ -390,7 +399,8 @@ export class Game {
       }
       if (!this.keys.has(code)) {
         this.pressedKeys.add(code);
-        this.handleGlobalKeyPress(code);
+        // Focus lost and regained mid-press forgets the held key, but the browser still marks it as a repeat
+        if (!e.repeat) this.handleGlobalKeyPress(code);
       }
       this.keys.add(code);
     });
@@ -544,7 +554,10 @@ export class Game {
   }
 
   private toggleBuffs(hit: EchoBuffHit): void {
-    if (this.buffs.entries.length === 0) return;
+    if (this.buffs.entries.length === 0) {
+      this.audio.playArchetypeDenied();
+      return;
+    }
     const equipped = hit.kind === 'buff' ? this.buffs.toggle(hit.stage) : this.buffs.toggleAll();
     this.audio.playArchetypeSwitch(equipped ? 'mobility' : 'heavy');
   }
