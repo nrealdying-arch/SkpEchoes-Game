@@ -6,7 +6,7 @@ const PADDING = 32;
 const CARD_GAP = 18;
 const CARD_TOP = 112;
 const CARD_H = PANEL_H - CARD_TOP - PADDING;
-const EFFECT_LINE_H = 34;
+const EFFECT_LINE_H = 36;
 
 function getCardBox(index: number, count: number, viewW: number, viewH: number) {
   const w = (PANEL_W - PADDING * 2 - CARD_GAP * (count - 1)) / count;
@@ -66,9 +66,9 @@ export function renderBoonDraft(
     ctx.strokeRect(box.x, box.y, box.w, box.h);
 
     ctx.fillStyle = '#f8fafc';
-    ctx.font = '700 24px system-ui, sans-serif';
+    ctx.font = '700 27px system-ui, sans-serif';
     ctx.fillText(compact ? title : `[${i + 1}]  ${title}`, centerX, box.y + 48, box.w - 24);
-    ctx.font = '600 21px system-ui, sans-serif';
+    ctx.font = '600 24px system-ui, sans-serif';
     effects.forEach(({ text, isCost }, line) => {
       ctx.fillStyle = isCost ? '#fda4af' : '#7dd3fc';
       ctx.fillText(text, centerX, box.y + 98 + line * EFFECT_LINE_H, box.w - 24);

@@ -71,7 +71,7 @@ export function describeBoonEffects(modifiers: Partial<BuffModifiers>): BoonEffe
     effects.push({ text: `Scan combo step +${modifiers.scanStepSeconds.toFixed(1)}s`, isCost: false });
   }
   add('Arena pulse damage', -(modifiers.hazardDamageReduction ?? 0));
-  add('Combo finisher damage', modifiers.finisherDamage);
+  add('Finisher damage', modifiers.finisherDamage);
   add('Max HP', modifiers.maxHp, true);
   return effects;
 }
@@ -118,7 +118,7 @@ export function evaluateBadges(
     {
       id: 'finisher_master',
       label: 'FINISHER',
-      detail: `${finishers} of ${target.finishers} finishers`,
+      detail: `Finishers ${finishers}, goal ${target.finishers}`,
       earned: finishers >= target.finishers,
     },
     {

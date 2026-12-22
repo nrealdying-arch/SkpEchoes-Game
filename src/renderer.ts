@@ -1699,12 +1699,18 @@ export class GameRenderer {
     ctx.fillStyle = '#fdf3dc';
     ctx.font = '700 40px Cinzel, serif';
     ctx.fillText('PAUSED', VIEW_W / 2, 168);
-    ctx.fillStyle = '#7dd3fc';
-    ctx.font = '600 18px system-ui, sans-serif';
-    gauntlet?.boons.picked.forEach(({ title, modifiers }, i) => {
-      const effects = describeBoonEffects(modifiers).map((effect) => effect.text);
-      ctx.fillText(`${title}: ${effects.join(' • ')}`, VIEW_W / 2, 84 + i * 28, VIEW_W - 260);
-    });
+    if (gauntlet && gauntlet.boons.picked.length > 0) {
+      // Covers the boss bars behind the text
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.94)';
+      ctx.fillRect(130, 56, VIEW_W - 260, 68);
+      ctx.fillStyle = '#e0f2fe';
+      ctx.font = '700 20px system-ui, sans-serif';
+      ctx.fillText(`BOONS: ${gauntlet.boons.picked.map((boon) => boon.title).join(' + ')}`, VIEW_W / 2, 82);
+      ctx.fillStyle = '#7dd3fc';
+      ctx.font = '600 18px system-ui, sans-serif';
+      const effects = describeBoonEffects(buffs.boonTotal).map((effect) => effect.text);
+      ctx.fillText(effects.join(' • '), VIEW_W / 2, 110, VIEW_W - 290);
+    }
     // The touch buttons for these cover the hint on phones
     if (compact) return;
     ctx.fillStyle = '#f5c368';

@@ -67,6 +67,12 @@ function combineModifiers(sources: readonly Partial<BuffModifiers>[]): BuffModif
   return total;
 }
 
+function subtractModifiers(from: BuffModifiers, amount: BuffModifiers): BuffModifiers {
+  const result = { ...from };
+  for (const key of MODIFIER_KEYS) result[key] -= amount[key];
+  return result;
+}
+
 interface EchoBuffSpec {
   name: string;
   modifiers: Partial<BuffModifiers>;
@@ -179,9 +185,12 @@ export class EchoBuffs {
 
   /** What more modifiers would add on top of the current ones, within the limits. */
   public getGain(extra: Partial<BuffModifiers>): BuffModifiers {
-    const gain = combineModifiers([this.bossTotal, ...this.boons, extra]);
-    for (const key of MODIFIER_KEYS) gain[key] -= this.modifiers[key];
-    return gain;
+    return subtractModifiers(combineModifiers([this.bossTotal, ...this.boons, extra]), this.modifiers);
+  }
+
+  /** What the boons add on top of the equipped buffs, within the limits. */
+  public get boonTotal(): BuffModifiers {
+    return subtractModifiers(this.modifiers, this.bossTotal);
   }
 
   private save(): void {
