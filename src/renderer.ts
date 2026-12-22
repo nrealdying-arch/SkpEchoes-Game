@@ -1644,16 +1644,20 @@ export class GameRenderer {
     ctx.fillStyle = 'rgba(232, 236, 248, 0.88)';
     ctx.font = '600 14px Cinzel, serif';
     // Long zone names would run into the boss HUD
-    if (!boss) ctx.fillText(data.zone.name.toUpperCase(), VIEW_W - 118, 36, TOP_RIGHT_MAX_W);
+    // On phones the archetype buttons take this corner
+    const cornerTaken = data.compact && data.touch && (boss !== undefined || data.pacing.phase === 'gate');
+    if (!boss && !cornerTaken) ctx.fillText(data.zone.name.toUpperCase(), VIEW_W - 118, 36, TOP_RIGHT_MAX_W);
 
     ctx.fillStyle = '#67d8e8';
     ctx.font = '15px "Cormorant Garamond", serif';
-    ctx.fillText(
-      `Echoes Awakened: ${data.memoriesCollected} / ${data.totalMemories}   •   [P] Pause   •   [M] ${data.muted ? 'Muted' : 'Audio'}`,
-      VIEW_W - 118,
-      57,
-      TOP_RIGHT_MAX_W
-    );
+    if (!cornerTaken) {
+      ctx.fillText(
+        `Echoes Awakened: ${data.memoriesCollected} / ${data.totalMemories}   •   [P] Pause   •   [M] ${data.muted ? 'Muted' : 'Audio'}`,
+        VIEW_W - 118,
+        57,
+        TOP_RIGHT_MAX_W
+      );
+    }
 
     // Zone arrival atmospheric nameplate banner
     if (data.zoneBannerTimer > 0 && !boss) {

@@ -174,7 +174,7 @@ export function renderBossHud(
   const { camX, camY, time, effects, stance, audio, arena, combo, buffs, waveMobs, gauntlet, pacing } = data;
   ctx.save();
   if (boss) {
-    drawBars(ctx, viewW, time, boss);
+    drawBars(ctx, viewW, time, boss, gauntlet === null);
     drawArchetypes(ctx, viewW, boss, getCurrentWeakness(boss), stance);
     drawStaggerStatus(ctx, viewW, boss, stance, data.compact);
     drawMuteButton(ctx, getMuteX(viewW), audio.muted);
@@ -198,7 +198,7 @@ export function renderBossHud(
   ctx.restore();
 }
 
-function drawBars(ctx: CanvasRenderingContext2D, viewW: number, time: number, boss: Enemy): void {
+function drawBars(ctx: CanvasRenderingContext2D, viewW: number, time: number, boss: Enemy, showPhase: boolean): void {
   const x = getBarX(viewW);
   const staggered = boss.aiState === 'stunned';
   const stagger = boss.stagger ?? 0;
@@ -213,10 +213,14 @@ function drawBars(ctx: CanvasRenderingContext2D, viewW: number, time: number, bo
   ctx.fillStyle = staggered ? '#facc15' : resisting ? '#7c8aa0' : '#38bdf8';
   ctx.fillRect(x, BAR_Y + 18, BAR_WIDTH * (staggered ? 1 : stagger / MAX_STAGGER), 8);
 
+  // A gauntlet has no approach or gate, so the phase says nothing there
+  const nameX = showPhase ? x + PHASE_TAG_W + 8 : x;
+  if (showPhase) drawPhaseTag(ctx, x, BAR_Y + 31);
   ctx.textAlign = 'left';
   ctx.fillStyle = '#e2e8f0';
   ctx.font = '600 14px Cinzel, serif';
-  ctx.fillText((boss.bossName ?? '').toUpperCase(), x, BAR_Y + 44, BAR_WIDTH - (staggered || resisting ? 190 : 125));
+  const nameRight = x + BAR_WIDTH - (staggered || resisting ? 190 : 125);
+  ctx.fillText((boss.bossName ?? '').toUpperCase(), nameX, BAR_Y + 44, nameRight - nameX);
   if (!staggered) {
     ctx.textAlign = 'right';
     ctx.font = LABEL_FONT;
@@ -326,10 +330,30 @@ const PHASES: readonly { id: StageBeatPhase; label: string }[] = [
   { id: 'boss', label: '3. BOSS' },
 ];
 
+const PHASE_TAG_W = 56;
+const PHASE_TAG_H = 17;
+
+/** The stage's progress row, shortened to its last step. */
+function drawPhaseTag(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  ctx.fillStyle = 'rgba(20, 74, 110, 0.88)';
+  ctx.fillRect(x, y, PHASE_TAG_W, PHASE_TAG_H);
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 1.2;
+  ctx.strokeRect(x, y, PHASE_TAG_W, PHASE_TAG_H);
+  ctx.textAlign = 'center';
+  ctx.font = '700 11px system-ui, sans-serif';
+  ctx.fillStyle = '#e0f2fe';
+  ctx.fillText('3. BOSS', x + PHASE_TAG_W / 2, y + 12.5);
+}
+
 /** How far the stage has come. Takes the place of the boss bars until the fight begins. */
 function drawStagePacing(ctx: CanvasRenderingContext2D, viewW: number, pacing: StagePacingController): void {
   const left = getBarX(viewW);
-  const { phase, gateDefeats, spec, checkpointTriggered } = pacing;
+  const { phase, gateDefeats, spec } = pacing;
+  if (phase === 'boss') {
+    drawPhaseTag(ctx, left + (BAR_WIDTH - PHASE_TAG_W) / 2, BAR_Y);
+    return;
+  }
   const current = PHASES.findIndex((p) => p.id === phase);
   const counterW = 90;
   const gap = 4;
@@ -353,11 +377,8 @@ function drawStagePacing(ctx: CanvasRenderingContext2D, viewW: number, pacing: S
     else drawCell(x, segmentW, label, 'rgba(15, 23, 42, 0.72)', 'rgba(100, 116, 139, 0.5)', '#94a3b8');
   });
   const x = left + BAR_WIDTH - counterW;
-  if (checkpointTriggered) drawCell(x, counterW, 'GATE OPEN', 'rgba(6, 60, 46, 0.82)', '#34d399', '#6ee7b7');
-  else {
-    const count = `GATE ${gateDefeats}/${spec.gateRequiredDefeats}`;
-    drawCell(x, counterW, count, 'rgba(15, 23, 42, 0.85)', 'rgba(148, 163, 184, 0.5)', '#e2e8f0');
-  }
+  const count = `GATE ${gateDefeats}/${spec.gateRequiredDefeats}`;
+  drawCell(x, counterW, count, 'rgba(15, 23, 42, 0.85)', 'rgba(148, 163, 184, 0.5)', '#e2e8f0');
   if (phase !== 'gate') return;
   ctx.textAlign = 'left';
   ctx.fillStyle = '#fde9b8';

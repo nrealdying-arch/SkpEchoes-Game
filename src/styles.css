@@ -361,17 +361,21 @@ body {
 
 #archetype-cluster {
   position: fixed;
-  /* Follows the screen height, between the utility buttons and the action buttons */
-  top: clamp(112px, calc(env(safe-area-inset-top, 0px) + 30dvh), 216px);
+  /* Between the utility buttons and the action buttons */
+  top: clamp(148px, calc(env(safe-area-inset-top, 0px) + 22dvh), 216px);
   right: max(16px, env(safe-area-inset-right));
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: min(260px, 38vw);
   gap: 6px;
 }
 
 .arch-btn {
+  position: relative;
   pointer-events: auto;
   min-width: 56px;
-  height: 36px;
+  height: 30px;
   padding: 0 10px;
   border: 1.5px solid rgba(148, 163, 184, 0.55);
   border-radius: 10px;
@@ -381,6 +385,13 @@ body {
   font-weight: 700;
   letter-spacing: 0.03em;
   touch-action: none;
+}
+
+/* Taps just above and below the button count too */
+.arch-btn::after {
+  content: '';
+  position: absolute;
+  inset: -8px -2px;
 }
 
 .arch-btn.is-active {
@@ -396,22 +407,16 @@ body {
   }
 }
 
-/* Phones in landscape, about 360 to 440px tall */
+/* Phones in landscape: beside the utility buttons, in the space of the top-right text, which hides meanwhile */
 @media (orientation: landscape) and (max-height: 440px) {
   #archetype-cluster {
-    top: clamp(96px, calc(env(safe-area-inset-top, 0px) + 29dvh), 128px);
+    top: max(10px, env(safe-area-inset-top, 0px));
+    right: calc(max(12px, env(safe-area-inset-right, 0px)) + 42px);
   }
 }
 
-/* 16:9 landscape from 960x540 up */
-@media (orientation: landscape) and (min-height: 500px) {
-  #archetype-cluster {
-    top: clamp(150px, calc(env(safe-area-inset-top, 0px) + 30dvh), 216px);
-  }
-}
-
-/* Compact sizing for small mobile phones */
-@media (max-width: 760px), (max-height: 460px) {
+/* Compact sizing where the 16:9 canvas is at most 440px tall */
+@media (max-width: 782px), (max-height: 440px) {
   #touch-controls {
     padding: 0 max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom))
       max(10px, env(safe-area-inset-left));

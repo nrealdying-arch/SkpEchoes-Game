@@ -174,8 +174,8 @@ export class Game {
   private combo = new ComboChain(this.buffs);
   private waveMobs = new WaveMobManager();
   private pacing = new StagePacingController();
-  /** The same limits as the compact touch controls in styles.css. */
-  private smallScreen = matchMedia('(max-width: 760px), (max-height: 460px)');
+  /** The canvas is at most 440px tall. The same limits as the compact touch controls in styles.css. */
+  private smallScreen = matchMedia('(max-width: 782px), (max-height: 440px)');
   private stageStats = createStageStats();
   private stageClear: StageClearSummary | null = null;
   private stageClearShownAt = 0;
