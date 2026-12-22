@@ -1071,6 +1071,17 @@ export class GameRenderer {
 
       const labelY = model ? Math.min(model.top, e.y) : e.y;
       const cue = getTelegraphCue(e);
+      if (e.wave && !cue) {
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.font = '700 12px system-ui, sans-serif';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(8, 10, 20, 0.85)';
+        ctx.strokeText(e.wave.variantName, e.x + e.w / 2, labelY - 20);
+        ctx.fillStyle = ARCHETYPE_ACCENT[e.wave.counterArchetype];
+        ctx.fillText(e.wave.variantName, e.x + e.w / 2, labelY - 20);
+        ctx.restore();
+      }
       if (cue) {
         this.drawTelegraphWarning(ctx, e.x + e.w / 2, labelY - cue.offsetY, time, cue.color);
         if (cue.coreVulnerable) {
@@ -1117,7 +1128,7 @@ export class GameRenderer {
     }
   }
 
-  /** A ring in the colour of the archetype that hurts this mob most, with its name below. */
+  /** A ring in the colour of the archetype that hurts this mob most. */
   private drawWaveMobMarker(ctx: CanvasRenderingContext2D, mob: Enemy, wave: StageMobSpawnSpec): void {
     const x = mob.x + mob.w / 2;
     const y = mob.y + mob.h + 2;
@@ -1129,10 +1140,6 @@ export class GameRenderer {
     ctx.stroke();
     ctx.globalAlpha = 0.22;
     ctx.fill();
-    ctx.globalAlpha = 1;
-    ctx.textAlign = 'center';
-    ctx.font = '700 12px system-ui, sans-serif';
-    ctx.fillText(wave.variantName, x, y + 26);
     ctx.restore();
   }
 
@@ -1591,6 +1598,8 @@ export class GameRenderer {
     ctx.fillStyle = '#fdf3dc';
     ctx.font = '700 40px Cinzel, serif';
     ctx.fillText('PAUSED', VIEW_W / 2, 168);
+    // The touch buttons for these cover the hint on phones
+    if (compact) return;
     ctx.fillStyle = '#f5c368';
     ctx.font = '18px Cinzel, serif';
     ctx.fillText(

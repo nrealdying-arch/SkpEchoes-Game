@@ -175,7 +175,8 @@ export const MONSTER_SPECS = {
     sockets: { ground: [0, 0, 0], core: [0, 0, 2.05] },
     defaultScale: 1,
     expectedClips: BOSS_CLIPS,
-    view: BOSS_VIEW,
+    // Its height includes the outer ring, so the body needs more room to match the other bosses
+    view: { ...BOSS_VIEW, height: 300, frame: 500 },
   },
   boss_9_flagship_sovereign: {
     id: 'boss_9_flagship_sovereign',
