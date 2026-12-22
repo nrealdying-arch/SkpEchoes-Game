@@ -12,19 +12,28 @@ import {
 } from './config/damage.config';
 import {
   CHARACTER_ARCHETYPE,
+  DEFLECT_STAGGER,
   HAZARD_DODGE_STAGGER,
-  LOCK_ON_STYLE,
+  PARRY_GUARD_SECONDS,
+  PARRY_RECOVER_SECONDS,
+  PARRY_STAGGER,
   PERFECT_DODGE_STAGGER,
   STAGGER_PER_HIT,
 } from './config/bosses.config';
 import { getBossDisplayName, type ArchetypeTag, type StageId } from './config/monsters.config';
+import { getEliteAura, hitWaveMob, relayExposed } from './game/eliteMobs';
+import { EchoArtsController, getEchoArtDamage, PIXELS_PER_UNIT } from './game/echoArts';
+import { EchoRipples } from './game/echoRipples';
+import { ResonanceGauge } from './game/resonanceGauge';
 import { ArchetypeStance } from './game/archetypeStance';
 import { ArenaGimmick } from './game/arenaGimmick';
 import {
   applyStagger,
   distanceToSegment,
   getBossPacing,
+  getEnemyAction,
   getStaggeredDamage,
+  isBeamBoss,
   staggerBoss,
   updateLockOn,
 } from './game/bossStateMachine';
@@ -67,6 +76,9 @@ const LOCK_ON_ORB_SPEED = 460;
 /** Boss shots leave a shorter grace period than touching an enemy. */
 const SHOT_INVULN_SECONDS = 0.55;
 const PERFECT_DODGE_FREEZE_SECONDS = 0.065;
+const PARRY_FREEZE_SECONDS = 0.12;
+const DEFLECTED_SHOT_SPEED = 760;
+const ECHO_ART_KEYS: Record<string, ArchetypeTag> = { KeyU: 'scan', KeyI: 'mobility', KeyO: 'heavy' };
 const CAMPAIGN_START = { x: 160, y: 620 };
 const STAGE_CLEAR_DELAY_SECONDS = 1.5;
 /** Keeps attack presses from the end of the fight from choosing a button on the stage clear card. */
@@ -117,6 +129,11 @@ export class Game {
   private particles: Particle[] = [];
   private pulseWaves: PulseWave[] = [];
   private effects = new CombatEffects();
+  private ripples = new EchoRipples();
+  private echoArts = new EchoArtsController();
+  private resonance = new ResonanceGauge();
+  /** Waits here while a hit briefly freezes the game, so quick presses are not lost. */
+  private queuedArt: ArchetypeTag | null = null;
   private buffs = new EchoBuffs();
   private stance = new ArchetypeStance(this.buffs);
   private arena = new ArenaGimmick(this.buffs);
@@ -183,6 +200,9 @@ export class Game {
         this.audio.unlock();
       },
       onSelectArchetype: (archetype) => this.selectArchetype(archetype),
+      onEchoArt: (archetype) => {
+        this.queuedArt = archetype;
+      },
     });
 
     this.bindInputs();
@@ -232,23 +252,28 @@ export class Game {
   }
 
   private spawnEnemy(s: EnemySpawn): Enemy {
+    const scale = s.wave?.elite?.scale ?? 1;
+    const waveHp = WAVE_MOB_HP * (s.wave?.elite?.hpMultiplier ?? 1);
+    const shieldHp = waveHp * (s.wave?.elite?.shieldMultiplier ?? 0);
     if (s.type === 'husk') {
       return {
         id: s.id,
         type: 'husk',
         x: s.x,
-        y: s.y - 76,
+        y: s.y - 76 * scale,
         vx: 0,
         vy: 0,
-        w: 58,
-        h: 76,
+        w: 58 * scale,
+        h: 76 * scale,
         facing: -1,
-        hp: s.wave ? WAVE_MOB_HP : 4,
-        maxHp: s.wave ? WAVE_MOB_HP : 4,
+        hp: s.wave ? waveHp : 4,
+        maxHp: s.wave ? waveHp : 4,
         wave: s.wave,
+        shieldHp,
+        maxShieldHp: shieldHp,
         patrolMinX: s.patrolMinX,
         patrolMaxX: s.patrolMaxX,
-        baseY: s.y - 76,
+        baseY: s.y - 76 * scale,
         aiState: 'patrol',
         stateTimer: 0,
         animTimer: Math.random() * 4,
@@ -267,12 +292,14 @@ export class Game {
         y: s.y - 40,
         vx: 0,
         vy: 0,
-        w: 54,
-        h: 76,
+        w: 54 * scale,
+        h: 76 * scale,
         facing: -1,
-        hp: s.wave ? WAVE_MOB_HP : 3,
-        maxHp: s.wave ? WAVE_MOB_HP : 3,
+        hp: s.wave ? waveHp : 3,
+        maxHp: s.wave ? waveHp : 3,
         wave: s.wave,
+        shieldHp,
+        maxShieldHp: shieldHp,
         patrolMinX: s.patrolMinX,
         patrolMaxX: s.patrolMaxX,
         baseY: s.y - 40,
@@ -419,7 +446,7 @@ export class Game {
       }
       if (this.state === 'PLAYING' && this.getActiveBoss()) {
         const point = this.toViewPoint(e);
-        const hit = hitTestBossHud(point.x, point.y, VIEW_W, this.buffs, this.smallScreen.matches);
+        const hit = hitTestBossHud(point.x, point.y, VIEW_W, this.buffs, this.arena, this.smallScreen.matches);
         if (hit) {
           e.preventDefault();
           this.pressBossHud(hit, e.pointerId, point.x);
@@ -458,6 +485,8 @@ export class Game {
       this.selectArchetype(hit.archetype);
     } else if (hit.kind === 'buff' || hit.kind === 'allBuffs') {
       this.toggleBuffs(hit);
+    } else if (hit.kind === 'echoArt') {
+      this.queuedArt = hit.archetype;
     } else if (hit.kind === 'mute') {
       if (!this.audio.toggleMute()) this.audio.playArchetypeSwitch('scan');
     } else if (hit.kind === 'reset') {
@@ -532,6 +561,8 @@ export class Game {
       }
       const slot = ['Digit1', 'Digit2', 'Digit3'].indexOf(code);
       if (slot >= 0 && this.getActiveBoss()) this.selectArchetype(ARCHETYPE_ORDER[slot]);
+      if (code === 'KeyQ') this.queuedArt = this.stance.active;
+      else if (code in ECHO_ART_KEYS) this.queuedArt = ECHO_ART_KEYS[code];
       return;
     }
 
@@ -692,6 +723,7 @@ export class Game {
     const shrinesLit = allZones.reduce((acc, z) => acc + z.shrines.filter((s) => s.lit).length, 0);
     const totalShrines = allZones.reduce((acc, z) => acc + z.shrines.length, 0);
 
+    const echoArts = this.echoArts.getSnapshot(this.stance.active);
     this.renderer.render(this.ctx, this.assets, {
       state: this.state,
       time: this.time,
@@ -706,6 +738,10 @@ export class Game {
       particles: this.particles,
       pulseWaves: this.pulseWaves,
       effects: this.effects,
+      ripples: this.ripples,
+      echoArts,
+      resonance: this.resonance,
+      touch: this.touchControls.enabled,
       stance: this.stance,
       arena: this.arena,
       combo: this.combo,
@@ -740,6 +776,7 @@ export class Game {
       dashReady: this.player.dashCooldown <= 0,
       muted: this.audio.muted,
       archetype: this.getActiveBoss() ? this.stance.active : null,
+      echoArts,
     });
 
     requestAnimationFrame(this.loop);
@@ -836,6 +873,11 @@ export class Game {
       onPulse: () => this.triggerLightPulse(zone, enemies),
     });
 
+    this.resonance.update(dt);
+    this.echoArts.update(dt, this.resonance.cooldownScale);
+    if (this.queuedArt) this.useEchoArt(this.queuedArt, enemies);
+    this.queuedArt = null;
+
     if (this.player.y > zone.height + 60) {
       this.audio.playHurt();
       this.addShake(0.5);
@@ -872,6 +914,7 @@ export class Game {
       this.effects.followCore(core.x, core.y);
     }
     this.effects.update(dt);
+    this.ripples.update(dt);
 
     for (let i = this.pulseWaves.length - 1; i >= 0; i--) {
       const w = this.pulseWaves[i];
@@ -1093,6 +1136,7 @@ export class Game {
       if (pr.fromPlayer) continue;
       const prRect = { x: pr.x - pr.radius, y: pr.y - pr.radius, w: pr.radius * 2, h: pr.radius * 2 };
       if (rectsOverlap(hb, prRect)) {
+        if (pr.fromBoss && this.player.parrying && this.deflectShot(pr)) continue;
         this.spawnSparks(pr.x, pr.y, 12, '#67d8e8', 200, true);
         this.audio.playHit(false);
         this.projectiles.splice(i, 1);
@@ -1122,9 +1166,16 @@ export class Game {
   }
 
   /** Returns the damage dealt. Wave mobs take more from the archetype that counters them. */
-  private damageMob(mob: Enemy, baseDamage: number, archetype: ArchetypeTag): number {
-    const damage = mob.wave?.counterArchetype === archetype ? baseDamage * WAVE_COUNTER_MULTIPLIER : baseDamage;
-    mob.hp -= damage;
+  private damageMob(mob: Enemy, baseDamage: number, archetype: ArchetypeTag, isFinisher = false): number {
+    const counter = mob.wave?.counterArchetype === archetype ? WAVE_COUNTER_MULTIPLIER : 1;
+    const finisher = isFinisher ? (mob.wave?.elite?.finisherBonusMult ?? WAVE_SPLASH_FINISHER_MULTIPLIER) : 1;
+    const damage = baseDamage * counter * finisher;
+    if (!mob.wave) {
+      mob.hp -= damage;
+      return damage;
+    }
+    hitWaveMob(mob, damage, archetype, isFinisher);
+    relayExposed(mob, this.enemiesByZone[this.currentZoneId], archetype);
     return damage;
   }
 
@@ -1132,6 +1183,9 @@ export class Game {
     mob.aiState = 'dead';
     if (!mob.wave) return;
     this.waveMobs.defeated++;
+    if (mob.wave.elite) {
+      this.ripples.spawnEliteDefeat(mob.wave.elite.kind, { x: mob.x + mob.w / 2, y: mob.y + mob.h / 2 });
+    }
     const boss = this.getActiveBoss();
     if (boss) this.addStagger(boss, WAVE_DEFEAT_STAGGER);
   }
@@ -1148,13 +1202,13 @@ export class Game {
   ): void {
     if (hitIds.has(SPLASH_SPENT)) return;
     hitIds.add(SPLASH_SPENT);
-    const damage = baseDamage * WAVE_SPLASH_RATIO * (isFinisher ? WAVE_SPLASH_FINISHER_MULTIPLIER : 1);
+    const damage = baseDamage * WAVE_SPLASH_RATIO;
     for (const mob of enemies) {
       if (!mob.wave || mob.aiState === 'dead' || hitIds.has(mob.id)) continue;
       const mobX = mob.x + mob.w / 2;
       const mobY = mob.y + mob.h / 2;
       if (Math.hypot(mobX - x, mobY - y) > WAVE_SPLASH_RADIUS) continue;
-      this.damageMob(mob, damage, archetype);
+      this.damageMob(mob, damage, archetype, isFinisher);
       mob.hurtFlash = 0.12;
       this.spawnSparks(mobX, mobY, mob.hp <= 0 ? 24 : 6, this.player.characterDef.secondaryColor, 220, true);
       if (mob.hp <= 0) this.defeatMob(mob);
@@ -1165,31 +1219,132 @@ export class Game {
   private damageBoss(
     boss: Enemy,
     baseDamage: number,
-    archetype: ArchetypeTag
+    archetype: ArchetypeTag,
+    staggerPerHit = STAGGER_PER_HIT
   ): { damage: number; isFinisher: boolean } {
     const staggered = boss.aiState === 'stunned';
     const combo = this.combo.registerHit(archetype, staggered);
     const { multiplier, isWeaknessMatch } = getStaggeredDamage(boss, archetype);
     const totalMultiplier = (staggered ? multiplier : 1) * combo.damageMultiplier;
-    const damage = baseDamage * totalMultiplier;
+    const damage = baseDamage * totalMultiplier * getEliteAura(this.enemiesByZone[this.currentZoneId], boss).damage;
     boss.hp -= damage;
 
     const core = this.renderer.getEnemyCore(boss);
     if (combo.isFinisher) {
       this.stageStats.finishers++;
+      if (this.resonance.addFinisher()) this.audio.playShrine();
       this.effects.spawnFinisherFlash(core.x, core.y, staggered ? 1.25 : 1);
+      this.ripples.spawnFinisher({ x: this.player.cx, y: this.player.cy }, core, staggered ? 1.25 : 1);
       this.audio.playArchetypeSwitch('heavy');
     }
     if (staggered) {
       this.effects.crit(core.x, core.y, damage, archetype, { multiplier: totalMultiplier, isWeaknessMatch });
     } else if (boss.activated) {
-      this.addStagger(boss, STAGGER_PER_HIT * this.arena.getStaggerBonus(archetype) + combo.bonusStagger);
+      this.addStagger(boss, staggerPerHit * this.arena.getStaggerBonus(archetype) + combo.bonusStagger);
     }
     return { damage, isFinisher: combo.isFinisher };
   }
 
-  private addStagger(boss: Enemy, amount: number): void {
-    if (applyStagger(boss, amount)) this.stageStats.staggers++;
+  /** Returns how much was added; elites near the boss hold some of it back. */
+  private addStagger(boss: Enemy, amount: number): number {
+    if (boss.aiState === 'stunned') return 0;
+    const added = amount * getEliteAura(this.enemiesByZone[this.currentZoneId], boss).stagger;
+    if (applyStagger(boss, added)) this.stageStats.staggers++;
+    return Math.round(added);
+  }
+
+  /** Uses an archetype's active skill on everything around the player, switching to that archetype. */
+  private useEchoArt(archetype: ArchetypeTag, enemies: Enemy[]): void {
+    if (this.player.hurtTimer > 0) return;
+    const spec = this.echoArts.tryActivate(archetype, 1 - this.buffs.modifiers.switchCooldownReduction * 0.5);
+    if (!spec) {
+      this.audio.playArchetypeDenied();
+      return;
+    }
+    if (this.stance.switchForSkill(archetype)) this.stageStats.switches[archetype]++;
+
+    const { cx, cy } = this.player;
+    const radius = spec.radius * PIXELS_PER_UNIT;
+    const inReach = (e: Enemy) =>
+      Math.hypot(cx - Math.max(e.x, Math.min(e.x + e.w, cx)), cy - Math.max(e.y, Math.min(e.y + e.h, cy))) <= radius;
+    if (archetype === 'mobility') {
+      this.player.phaseSlip();
+      this.audio.playDash();
+    } else if (archetype === 'heavy') {
+      this.audio.playBossSlam();
+      this.addShake(0.5);
+    } else {
+      this.audio.playPulse();
+    }
+
+    const damage = getEchoArtDamage(spec, this.player.characterDef.slashDamage);
+    let isFinisher = false;
+    const boss = this.getActiveBoss();
+    if (boss && inReach(boss)) {
+      isFinisher = this.damageBoss(boss, damage, archetype, spec.baseStagger).isFinisher;
+      this.showArtHit(boss);
+      if (boss.hp <= 0) {
+        boss.aiState = 'dead';
+        this.onBossDefeated(boss);
+      }
+    }
+    for (const mob of enemies) {
+      if (mob.type === 'boss' || mob.aiState === 'dead' || !inReach(mob)) continue;
+      this.damageMob(mob, damage, archetype, isFinisher);
+      this.showArtHit(mob);
+      if (mob.hp <= 0) this.defeatMob(mob);
+    }
+    // A finisher already shows its own gold ripples
+    if (!isFinisher) this.ripples.spawnArt(archetype, cx, cy, radius);
+  }
+
+  private showArtHit(e: Enemy): void {
+    e.hurtFlash = 0.18;
+    this.audio.playHit(true);
+    this.spawnSparks(e.x + e.w / 2, e.y + e.h * 0.45, e.hp <= 0 ? 28 : 12, this.player.characterDef.primaryColor, 260, true);
+  }
+
+  /** Turns a boss's swing or beam aside if the player slashed towards it just in time. */
+  private tryParry(boss: Enemy): boolean {
+    const towardsBoss = (boss.x + boss.w / 2 - this.player.cx) * this.player.facing >= 0;
+    if (!this.player.parrying || !towardsBoss) return false;
+    boss.aiState = 'recover';
+    boss.stateTimer = PARRY_RECOVER_SECONDS;
+    boss.vx = 0;
+    this.rewardParry(boss, 'PARRY', PARRY_STAGGER, this.player.cx, this.player.cy);
+    this.addShake(0.4);
+    this.enemyFreezeTimer = PARRY_FREEZE_SECONDS;
+    this.player.finishParry(PARRY_GUARD_SECONDS);
+    return true;
+  }
+
+  /** Sends a boss's shot back at its core. */
+  private deflectShot(shot: Projectile): boolean {
+    const boss = this.getActiveBoss();
+    if (!boss) return false;
+    const core = this.renderer.getEnemyCore(boss);
+    const angle = Math.atan2(core.y - shot.y, core.x - shot.x);
+    shot.vx = Math.cos(angle) * DEFLECTED_SHOT_SPEED;
+    shot.vy = Math.sin(angle) * DEFLECTED_SHOT_SPEED;
+    shot.gravity = undefined;
+    shot.life = shot.maxLife = 1.6;
+    shot.color = '#67e8f9';
+    shot.fromBoss = false;
+    shot.fromPlayer = true;
+    shot.damage = this.player.characterDef.slashDamage;
+    shot.archetype = this.stance.active;
+    shot.hitIds = new Set();
+    this.rewardParry(boss, 'DEFLECT', DEFLECT_STAGGER, shot.x, shot.y);
+    return true;
+  }
+
+  private rewardParry(boss: Enemy, label: string, stagger: number, x: number, y: number): void {
+    const added = this.addStagger(boss, stagger);
+    const core = this.renderer.getEnemyCore(boss);
+    this.stageStats.deflects++;
+    this.effects.parry(core, x, y, label, added);
+    this.ripples.spawnParry(core);
+    this.audio.playParry();
   }
 
   private onBossDefeated(boss: Enemy): void {
@@ -1279,6 +1434,10 @@ export class Game {
   /** Forgets everything that belongs to one attempt at a stage. */
   private resetStageAttempt(): void {
     this.effects.clear();
+    this.ripples.clear();
+    this.echoArts.reset();
+    this.resonance.reset();
+    this.queuedArt = null;
     this.arena.reset();
     this.combo.reset();
     this.waveMobs.reset();
@@ -1311,6 +1470,7 @@ export class Game {
       e.animTimer += dt;
       e.hurtFlash = Math.max(0, e.hurtFlash - dt);
       e.attackCooldown = Math.max(0, e.attackCooldown - dt);
+      if (e.exposedTimer) e.exposedTimer = Math.max(0, e.exposedTimer - dt);
 
       const dx = this.player.cx - (e.x + e.w / 2);
       const dy = this.player.cy - (e.y + e.h / 2);
@@ -1513,6 +1673,7 @@ export class Game {
         };
         if (rectsOverlap(cleave, this.player)) {
           b.hitThisSwing = true;
+          if (this.tryParry(b)) return;
           if (this.player.takeDamage(PLAYER_DAMAGE.bossSwing, b.facing)) {
             this.audio.playHurt();
             this.addShake(0.55);
@@ -1682,8 +1843,11 @@ export class Game {
             });
           }
         }
-        b.aiState = 'recover';
-        b.stateTimer = 0.62;
+        // A parried or perfectly dodged beam may already have stopped the boss
+        if (getEnemyAction(b.aiState) === 'telegraph') {
+          b.aiState = 'recover';
+          b.stateTimer = 0.62;
+        }
       }
     } else if (b.aiState === 'leap') {
       b.vy += 1750 * dt;
@@ -1725,7 +1889,7 @@ export class Game {
 
   private fireLockedShot(b: Enemy, target: { x: number; y: number }, speedMult: number): void {
     const core = this.renderer.getEnemyCore(b);
-    if (LOCK_ON_STYLE[(b.bossVariant ?? 3) as StageId] === 'orb') {
+    if (!isBeamBoss(b)) {
       const angle = Math.atan2(target.y - core.y, target.x - core.x);
       this.projectiles.push({
         x: core.x,
@@ -1746,7 +1910,7 @@ export class Game {
     this.addShake(0.3);
     const { cx, cy, w } = this.player;
     if (distanceToSegment(cx, cy, core.x, core.y, target.x, target.y) <= BEAM_RADIUS + w / 2) {
-      this.resolveShotHit(cx, cy, cx >= core.x ? 1 : -1, PLAYER_DAMAGE.bossBeam);
+      if (!this.tryParry(b)) this.resolveShotHit(cx, cy, cx >= core.x ? 1 : -1, PLAYER_DAMAGE.bossBeam);
     }
   }
 
@@ -1764,6 +1928,7 @@ export class Game {
     const result = this.resolveShotHit(cx, cy, knockDir, this.arena.hazardDamage, dodgeStagger);
     if (result === 'hit') return;
     this.stageStats.hazardsDodged++;
+    if (this.resonance.addHazardDodge(result === 'perfect')) this.audio.playShrine();
     this.arena.showDodge(result === 'perfect' ? dodgeStagger : 0);
     this.audio.playHazardDodged();
   }
@@ -1786,8 +1951,7 @@ export class Game {
     const boss = this.getActiveBoss();
     if (boss && this.player.tryPerfectDodge()) {
       this.stageStats.perfectDodges++;
-      this.addStagger(boss, dodgeStagger);
-      this.effects.perfectDodge(x, y, dodgeStagger);
+      this.effects.perfectDodge(x, y, this.addStagger(boss, dodgeStagger));
       this.enemyFreezeTimer = PERFECT_DODGE_FREEZE_SECONDS;
       return 'perfect';
     }

@@ -80,6 +80,17 @@ export const PERFECT_DODGE_STAGGER = 32;
 /** For a perfect dodge of an arena pulse. */
 export const HAZARD_DODGE_STAGGER = 8;
 
+/** A slash this soon before a boss's swing or beam lands parries it. */
+export const PARRY_WINDOW_SECONDS = 0.22;
+/** A slash can only parry after this long without one, so mashing does not work. */
+export const PARRY_REST_SECONDS = 0.4;
+/** For parrying a swing or beam. */
+export const PARRY_STAGGER = 48;
+/** For slashing a boss's shot back at it, on top of the returned shot's own hit. */
+export const DEFLECT_STAGGER = 20;
+export const PARRY_GUARD_SECONDS = 0.45;
+export const PARRY_RECOVER_SECONDS = 0.95;
+
 /** Damage multiplier against a staggered boss, by the player's archetype. */
 export const STAGGERED_DAMAGE: Record<ArchetypeTag, number> = { heavy: 1.95, mobility: 1.65, scan: 1.5 };
 /** Extra multiplier while staggered when the boss is weak to the player's archetype. */

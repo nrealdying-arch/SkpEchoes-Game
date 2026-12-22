@@ -1,4 +1,5 @@
 import type { Enemy, EnemySpawn } from '../types';
+import { createEliteSpawn, STAGE_ELITE_SPAWN, type EliteMobSpec } from '../game/eliteMobs';
 
 export type MonsterKind = 'mob' | 'boss';
 export type ArchetypeTag = 'mobility' | 'scan' | 'heavy';
@@ -217,6 +218,8 @@ export interface StageMobSpawnSpec {
   roleNote: string;
   /** Canvas filter that sets it apart from the other variants of the same model. */
   tint: string;
+  /** Set on elites. */
+  elite?: EliteMobSpec;
 }
 
 /** The mobs that join each stage's boss fight. */
@@ -313,6 +316,14 @@ export const STAGE_MOB_ROSTER: Record<StageId, readonly StageMobSpawnSpec[]> = {
   ],
 };
 
+/** Everything that joins a stage's boss fight, in order of arrival: elites come between the normal mobs. */
+export function getStageWave(stage: StageId): StageMobSpawnSpec[] {
+  const mobs = STAGE_MOB_ROSTER[stage].flatMap((spec) => Array<StageMobSpawnSpec>(spec.count).fill(spec));
+  const elites = STAGE_ELITE_SPAWN[stage].map(createEliteSpawn);
+  const wave = mobs.flatMap((mob, i) => (elites[i] ? [mob, elites[i]] : [mob]));
+  return [...wave, ...elites.slice(mobs.length)];
+}
+
 /** Walking mobs that look like the Locker Brute; the other walkers are Chalk Skitters. Looks only, same stats. */
 const LOCKER_BRUTE_SPAWNS = new Set(['z2_husk_2', 'z4_husk_1', 'z5_husk_1', 'z7_husk_2', 'z8_husk_1']);
 
@@ -332,9 +343,15 @@ const availableFiles = new Set(__ENEMY_MODEL_FILES__);
 
 type EnemyRef = Pick<Enemy | EnemySpawn, 'id' | 'type' | 'bossVariant' | 'wave'>;
 
+function getWaveMobSpec({ mobId, elite }: StageMobSpawnSpec): MonsterAssetSpec {
+  const spec: MonsterAssetSpec = MONSTER_SPECS[mobId];
+  if (!elite) return spec;
+  return { ...spec, defaultScale: elite.scale, view: { ...spec.view, frame: spec.view.frame * elite.scale } };
+}
+
 function getMonsterSpec(enemy: EnemyRef): MonsterAssetSpec {
   if (enemy.type === 'boss') return MONSTER_SPECS[BOSS_MONSTER_BY_STAGE[(enemy.bossVariant ?? 3) as StageId]];
-  if (enemy.wave) return MONSTER_SPECS[enemy.wave.mobId];
+  if (enemy.wave) return getWaveMobSpec(enemy.wave);
   if (enemy.type === 'wraith') return MONSTER_SPECS.mob_bell_wisp;
   return LOCKER_BRUTE_SPAWNS.has(enemy.id) ? MONSTER_SPECS.mob_locker_brute : MONSTER_SPECS.mob_chalk_skitter;
 }
@@ -349,7 +366,7 @@ export function getEnemyModelSpec(enemy: EnemyRef): MonsterAssetSpec | undefined
 
 /** Models of the mobs that join a stage's boss fight. */
 export function getWaveModelFiles(stage: StageId): string[] {
-  return STAGE_MOB_ROSTER[stage].map(({ mobId }) => MONSTER_SPECS[mobId].file).filter((file) => availableFiles.has(file));
+  return getStageWave(stage).map(({ mobId }) => MONSTER_SPECS[mobId].file).filter((file) => availableFiles.has(file));
 }
 
 export function getBossWeakness(stage: StageId): ArchetypeTag | undefined {
