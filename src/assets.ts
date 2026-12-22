@@ -48,12 +48,12 @@ export async function loadAllAssets(onProgress?: (ratio: number) => void): Promi
   const manifest = (await manifestRes.json()) as SpriteManifest;
 
   const requiredEntries: Array<[string, string]> = [
-    ['keyart_title', `${base}assets/art/keyart_title.jpg`],
-    ['keyart_intro1', `${base}assets/art/keyart_intro1.jpg`],
-    ['keyart_intro2', `${base}assets/art/keyart_intro2.jpg`],
-    ['bg_zone1', `${base}assets/art/bg_zone1.jpg`],
-    ['bg_zone2', `${base}assets/art/bg_zone2.jpg`],
-    ['bg_zone3', `${base}assets/art/bg_zone3.jpg`],
+    ['keyart_title', `${base}assets/art/keyart_title.webp`],
+    ['keyart_intro1', `${base}assets/art/keyart_intro1.webp`],
+    ['keyart_intro2', `${base}assets/art/keyart_intro2.webp`],
+    ['bg_zone1', `${base}assets/art/bg_zone1.webp`],
+    ['bg_zone2', `${base}assets/art/bg_zone2.webp`],
+    ['bg_zone3', `${base}assets/art/bg_zone3.webp`],
     ['hero', `${base}assets/sprites/${manifest.hero.file}`],
     ['wraith', `${base}assets/sprites/${manifest.wraith.file}`],
     ['boss', `${base}assets/sprites/${manifest.boss.file}`],
@@ -69,20 +69,20 @@ export async function loadAllAssets(onProgress?: (ratio: number) => void): Promi
 
   // Optional custom art for Stages 4-9 & Bosses 2-9 (gracefully falls back if not yet added)
   const optionalEntries: Array<[string, string, string]> = [
-    ['bg_zone4', `${base}assets/art/bg_zone4.jpg`, 'bg_zone2'],
-    ['bg_zone5', `${base}assets/art/bg_zone5.jpg`, 'bg_zone1'],
-    ['bg_zone6', `${base}assets/art/bg_zone6.jpg`, 'bg_zone3'],
-    ['bg_zone7', `${base}assets/art/bg_zone7.jpg`, 'bg_zone2'],
-    ['bg_zone8', `${base}assets/art/bg_zone8.jpg`, 'bg_zone4'],
-    ['bg_zone9', `${base}assets/art/bg_zone9.jpg`, 'bg_zone1'],
-    ['boss_2', `${base}assets/sprites/boss_2.png`, ''],
-    ['boss_3', `${base}assets/sprites/boss_3.png`, ''],
-    ['boss_4', `${base}assets/sprites/boss_4.png`, ''],
-    ['boss_5', `${base}assets/sprites/boss_5.png`, ''],
-    ['boss_6', `${base}assets/sprites/boss_6.png`, ''],
-    ['boss_7', `${base}assets/sprites/boss_7.png`, ''],
-    ['boss_8', `${base}assets/sprites/boss_8.png`, ''],
-    ['boss_9', `${base}assets/sprites/boss_9.png`, ''],
+    ['bg_zone4', `${base}assets/art/bg_zone4.webp`, 'bg_zone2'],
+    ['bg_zone5', `${base}assets/art/bg_zone5.webp`, 'bg_zone1'],
+    ['bg_zone6', `${base}assets/art/bg_zone6.webp`, 'bg_zone3'],
+    ['bg_zone7', `${base}assets/art/bg_zone7.webp`, 'bg_zone2'],
+    ['bg_zone8', `${base}assets/art/bg_zone8.webp`, 'bg_zone4'],
+    ['bg_zone9', `${base}assets/art/bg_zone9.webp`, 'bg_zone1'],
+    ['boss_2', `${base}assets/sprites/boss_2.webp`, ''],
+    ['boss_3', `${base}assets/sprites/boss_3.webp`, ''],
+    ['boss_4', `${base}assets/sprites/boss_4.webp`, ''],
+    ['boss_5', `${base}assets/sprites/boss_5.webp`, ''],
+    ['boss_6', `${base}assets/sprites/boss_6.webp`, ''],
+    ['boss_7', `${base}assets/sprites/boss_7.webp`, ''],
+    ['boss_8', `${base}assets/sprites/boss_8.webp`, ''],
+    ['boss_9', `${base}assets/sprites/boss_9.webp`, ''],
   ];
 
   const images: Record<string, HTMLImageElement> = {};
