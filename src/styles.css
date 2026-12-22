@@ -387,6 +387,13 @@ body {
   color: #fef08a;
 }
 
+/* Below this width a side-by-side bar would cover the counters drawn in the canvas's top right */
+@media (max-width: 1100px) {
+  #top-utility-bar {
+    flex-direction: column;
+  }
+}
+
 /* Compact sizing for small mobile phones */
 @media (max-width: 760px), (max-height: 460px) {
   #touch-controls {
@@ -442,5 +449,15 @@ body {
   #mobile-pause-actions {
     bottom: max(8px, env(safe-area-inset-bottom));
     gap: 8px;
+  }
+  #btn-intro-skip {
+    bottom: max(8px, env(safe-area-inset-bottom));
+  }
+  #archetype-cluster {
+    gap: 4px;
+  }
+  .arch-btn {
+    min-width: 47px;
+    padding: 0 4px;
   }
 }

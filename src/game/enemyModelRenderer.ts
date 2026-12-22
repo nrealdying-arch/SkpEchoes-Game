@@ -14,6 +14,7 @@ import {
   Vector3,
   WebGLRenderer,
   type AnimationAction,
+  type WebGLRenderTarget,
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -58,6 +59,7 @@ export class EnemyModelRenderer {
   private instances = new Map<string, Instance>();
   private corePosition = new Vector3();
   private lost = false;
+  private environmentTarget: WebGLRenderTarget | null = null;
 
   constructor(baseUrl: string, maxTextureSize: number) {
     this.gl = new WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
@@ -164,8 +166,10 @@ export class EnemyModelRenderer {
   private buildEnvironment(): void {
     const generator = new PMREMGenerator(this.gl);
     const room = new RoomEnvironment();
-    this.scene.environment?.dispose();
-    this.scene.environment = generator.fromScene(room, 0.04).texture;
+    // Disposing only the texture would keep the render target's framebuffers
+    this.environmentTarget?.dispose();
+    this.environmentTarget = generator.fromScene(room, 0.04);
+    this.scene.environment = this.environmentTarget.texture;
     this.scene.environmentIntensity = 0.4;
     room.dispose();
     generator.dispose();
