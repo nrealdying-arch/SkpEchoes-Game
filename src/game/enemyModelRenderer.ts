@@ -28,9 +28,11 @@ const FLOOR_MARGIN = 0.12;
 const FADE_SECONDS = 0.08;
 const TURN_SPEED = 14;
 
-export interface Point {
-  x: number;
-  y: number;
+/** Where a model ended up in the 2D world: its weak point and the top of its rest pose. */
+export interface DrawnModel {
+  coreX: number;
+  coreY: number;
+  top: number;
 }
 
 interface Instance {
@@ -70,9 +72,9 @@ export class EnemyModelRenderer {
     });
 
     this.buildEnvironment();
-    const moon = new DirectionalLight('#dfe8ff', 2.2);
+    const moon = new DirectionalLight('#dfe8ff', 1.7);
     moon.position.set(-1, 2, 3);
-    const rim = new DirectionalLight('#ff8ad2', 1.6);
+    const rim = new DirectionalLight('#9cc4ff', 2.6);
     rim.position.set(2, 1.5, -2);
     this.scene.add(moon, rim);
 
@@ -84,8 +86,8 @@ export class EnemyModelRenderer {
     return this.loader.setStage(files);
   }
 
-  /** Returns the weak point in world pixels, or null when the caller should draw the sprite. */
-  public draw(ctx: CanvasRenderingContext2D, enemy: Enemy, config: EnemyModelConfig, time: number): Point | null {
+  /** Returns null when the caller should draw the sprite instead. */
+  public draw(ctx: CanvasRenderingContext2D, enemy: Enemy, config: EnemyModelConfig, time: number): DrawnModel | null {
     if (this.lost) return null;
     const model = this.loader.get(config.file);
     if (!model) return null;
@@ -119,9 +121,10 @@ export class EnemyModelRenderer {
       size
     );
 
-    if (!instance.core) return { x: footX, y: footY - config.height * 0.5 };
+    const top = footY - config.height;
+    if (!instance.core) return { coreX: footX, coreY: footY - config.height * 0.5, top };
     instance.core.getWorldPosition(this.corePosition);
-    return { x: footX + this.corePosition.x, y: footY - this.corePosition.y };
+    return { coreX: footX + this.corePosition.x, coreY: footY - this.corePosition.y, top };
   }
 
   private setFrame(size: number, floor: number): void {
@@ -161,7 +164,7 @@ export class EnemyModelRenderer {
     const room = new RoomEnvironment();
     this.scene.environment?.dispose();
     this.scene.environment = generator.fromScene(room, 0.04).texture;
-    this.scene.environmentIntensity = 0.6;
+    this.scene.environmentIntensity = 0.4;
     room.dispose();
     generator.dispose();
   }

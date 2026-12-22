@@ -4,7 +4,7 @@ import type { ZoneId } from '../types';
 export interface EnemyModelConfig {
   /** File name inside public/assets/enemies/. A missing file falls back to the 2D sprite. */
   file: string;
-  /** On-screen height in world pixels, feet to top of head in the rest pose. */
+  /** On-screen height in world pixels of the whole rest pose, including weapons held above the head. */
   height: number;
   /** Square area in world pixels the model may cover, including weapon reach. */
   frame: number;
@@ -22,7 +22,7 @@ const BOSS_DEFAULTS = { height: 215, frame: 420, yaw: 58 };
 
 /** Keyed by the boss's spawn id in world.ts. */
 export const BOSS_MODELS: Record<string, BossModelConfig> = {
-  boss_gatekeeper: { ...BOSS_DEFAULTS, stage: 'zone1', file: 'boss_gatekeeper.glb' },
+  boss_gatekeeper: { ...BOSS_DEFAULTS, height: 259, yaw: 42, stage: 'zone1', file: 'boss_gatekeeper.glb' },
   boss_proctor: { ...BOSS_DEFAULTS, stage: 'zone2', file: 'boss_proctor.glb' },
   boss_warden: { ...BOSS_DEFAULTS, stage: 'zone3', file: 'boss_warden.glb' },
   boss_archivist: { ...BOSS_DEFAULTS, stage: 'zone4', file: 'boss_archivist.glb', hover: 10 },

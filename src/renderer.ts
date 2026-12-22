@@ -1,7 +1,7 @@
 import { GameAssets } from './assets';
 import { getTelegraphCue } from './game/bossStateMachine';
 import { EnemyModels } from './game/enemyModels';
-import type { Point } from './game/enemyModelRenderer';
+import type { DrawnModel } from './game/enemyModelRenderer';
 import { AtmosphericLighting, LightSource } from './lighting';
 import { Player } from './player';
 import {
@@ -74,8 +74,8 @@ const INTRO_SLIDES = [
 export class GameRenderer {
   private lighting: AtmosphericLighting;
   private enemyModels = new EnemyModels();
-  /** Weak points of the enemies drawn as 3D models this frame, by enemy id. */
-  private enemyCores = new Map<string, Point>();
+  /** Enemies drawn as 3D models this frame, by enemy id. */
+  private drawnModels = new Map<string, DrawnModel>();
 
   constructor() {
     this.lighting = new AtmosphericLighting(VIEW_W, VIEW_H);
@@ -915,7 +915,7 @@ export class GameRenderer {
   }
 
   private renderEnemies(ctx: CanvasRenderingContext2D, assets: GameAssets, enemies: Enemy[], time: number, viewX: number): void {
-    this.enemyCores.clear();
+    this.drawnModels.clear();
     for (const e of enemies) {
       if (e.aiState === 'dead') continue;
       const onScreen = e.x + e.w > viewX - 260 && e.x < viewX + VIEW_W + 260;
@@ -927,9 +927,9 @@ export class GameRenderer {
         ctx.filter = 'brightness(1.35) hue-rotate(-30deg)';
       }
 
-      const core = onScreen ? this.enemyModels.draw(ctx, e, time) : null;
-      if (core) {
-        this.enemyCores.set(e.id, core);
+      const model = onScreen ? this.enemyModels.draw(ctx, e, time) : null;
+      if (model) {
+        this.drawnModels.set(e.id, model);
         ctx.restore();
       } else if (e.type === 'husk') {
         const img = assets.images.husk;
@@ -998,16 +998,17 @@ export class GameRenderer {
         }
       }
 
+      const labelY = model ? Math.min(model.top, e.y) : e.y;
       const cue = getTelegraphCue(e);
       if (cue) {
-        this.drawTelegraphWarning(ctx, e.x + e.w / 2, e.y - cue.offsetY, time, cue.color);
+        this.drawTelegraphWarning(ctx, e.x + e.w / 2, labelY - cue.offsetY, time, cue.color);
         if (cue.coreVulnerable) {
           // Golden hint ring showing boss is vulnerable to Light Pulse!
           ctx.save();
           ctx.strokeStyle = `rgba(245, 195, 104, ${0.4 + 0.4 * Math.sin(time * 16)})`;
           ctx.lineWidth = 2.5;
           ctx.beginPath();
-          ctx.arc(core?.x ?? e.x + e.w / 2, core?.y ?? e.y + e.h * 0.45, 78 + Math.sin(time * 12) * 8, 0, Math.PI * 2);
+          ctx.arc(model?.coreX ?? e.x + e.w / 2, model?.coreY ?? e.y + e.h * 0.45, 78 + Math.sin(time * 12) * 8, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
         }
@@ -1016,7 +1017,7 @@ export class GameRenderer {
         ctx.textAlign = 'center';
         ctx.fillStyle = '#f5c368';
         ctx.font = '600 15px Cinzel, serif';
-        ctx.fillText('STAGGERED!', e.x + e.w / 2, e.y - 12);
+        ctx.fillText('STAGGERED!', e.x + e.w / 2, labelY - 12);
         ctx.restore();
       }
 
@@ -1220,11 +1221,11 @@ export class GameRenderer {
     // Enemy & Boss atmospheric glows
     for (const e of data.enemies) {
       if (e.aiState === 'dead') continue;
-      const core = this.enemyCores.get(e.id);
+      const model = this.drawnModels.get(e.id);
       if (e.type === 'boss') {
         lights.push({
-          x: core?.x ?? e.x + e.w / 2,
-          y: core?.y ?? e.y + e.h * 0.4,
+          x: model?.coreX ?? e.x + e.w / 2,
+          y: model?.coreY ?? e.y + e.h * 0.4,
           radius: e.aiState === 'telegraph' ? 250 : 180,
           intensity: 0.78,
           color: e.aiState === 'stunned' ? '245, 195, 104' : '192, 92, 224',
@@ -1232,8 +1233,8 @@ export class GameRenderer {
         });
       } else {
         lights.push({
-          x: core?.x ?? e.x + e.w / 2,
-          y: core?.y ?? e.y + e.h * 0.35,
+          x: model?.coreX ?? e.x + e.w / 2,
+          y: model?.coreY ?? e.y + e.h * 0.35,
           radius: e.aiState === 'telegraph' ? 120 : 80,
           intensity: 0.55,
           color: e.type === 'husk' ? '235, 76, 134' : '152, 116, 245',

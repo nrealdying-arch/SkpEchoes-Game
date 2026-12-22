@@ -1,6 +1,6 @@
 import { getEnemyModelConfig } from '../config/monsters.config';
 import type { Enemy, ZoneData, ZoneId } from '../types';
-import type { EnemyModelRenderer, Point } from './enemyModelRenderer';
+import type { DrawnModel, EnemyModelRenderer } from './enemyModelRenderer';
 
 const DESKTOP_TEXTURE_SIZE = 1024;
 const MOBILE_TEXTURE_SIZE = 512;
@@ -30,8 +30,8 @@ export class EnemyModels {
     }
   }
 
-  /** Returns the enemy's weak point in world pixels, or null when no model was drawn. */
-  public draw(ctx: CanvasRenderingContext2D, enemy: Enemy, time: number): Point | null {
+  /** Returns null when no model was drawn, so the caller draws the sprite. */
+  public draw(ctx: CanvasRenderingContext2D, enemy: Enemy, time: number): DrawnModel | null {
     if (!this.renderer) return null;
     const config = getEnemyModelConfig(enemy);
     return config ? this.renderer.draw(ctx, enemy, config, time) : null;
