@@ -1,4 +1,4 @@
-import { HAZARD_DODGE_STAGGER, MAX_STAGGER, STAGGERED_DAMAGE } from '../config/bosses.config';
+import { MAX_STAGGER, STAGGERED_DAMAGE } from '../config/bosses.config';
 import { getBossWeakness, type ArchetypeTag, type StageId } from '../config/monsters.config';
 import type { AudioChannel, SoundEngine } from '../audio';
 import type { ArchetypeStance } from '../game/archetypeStance';
@@ -6,6 +6,8 @@ import type { ArenaGimmick } from '../game/arenaGimmick';
 import { getStaggeredDamage } from '../game/bossStateMachine';
 import type { CombatEffects, CombatPopup } from '../game/combatEffects';
 import type { ComboChain } from '../game/comboChain';
+import type { EchoBuffs } from '../game/echoBuffs';
+import type { EchoBuffHit } from './echoBuffPanel';
 import type { Enemy } from '../types';
 
 const BAR_WIDTH = 440;
@@ -22,10 +24,15 @@ const SLIDER_H = 22;
 const RESET_W = 54;
 const SLIDER_W = (BAR_WIDTH - RESET_W - PILL_GAP * 2) / 2;
 const STATUS_Y = SLIDER_Y + SLIDER_H + 16;
-/** The combo and arena rows end above the toast box. */
 const ROW_H = 18;
 const COMBO_Y = STATUS_Y + 5;
-const ZONE_BADGE_Y = COMBO_Y + ROW_H + 4;
+const CHIP_Y = COMBO_Y + ROW_H + 5;
+const CHIP_H = 22;
+const CHIP_GAP = 5;
+const ALL_CHIPS_W = 68;
+/** Always leaves room for all nine buffs, so chips don't move as more are unlocked. */
+const CHIP_W = (BAR_WIDTH - ALL_CHIPS_W - CHIP_GAP * 9) / 9;
+const ZONE_BADGE_Y = CHIP_Y + CHIP_H + 5;
 const SLIDERS: readonly { channel: AudioChannel; label: string; color: string }[] = [
   { channel: 'bgm', label: 'BGM', color: '#38bdf8' },
   { channel: 'sfx', label: 'SFX', color: '#facc15' },
@@ -39,6 +46,7 @@ const ARCHETYPE_ACCENT: Record<ArchetypeTag, string> = { heavy: '#f97316', mobil
 export type BossHudHit =
   | { kind: 'archetype'; archetype: ArchetypeTag }
   | { kind: 'slider'; channel: AudioChannel }
+  | EchoBuffHit
   | { kind: 'mute' }
   | { kind: 'reset' };
 
@@ -52,7 +60,7 @@ function getSliderX(channel: AudioChannel, viewW: number): number {
 }
 
 /** The boss HUD control at a point in view coordinates, if any. */
-export function hitTestBossHud(x: number, y: number, viewW: number): BossHudHit | null {
+export function hitTestBossHud(x: number, y: number, viewW: number, buffs: EchoBuffs): BossHudHit | null {
   const muteX = getMuteX(viewW);
   if (x >= muteX - 8 && x <= muteX + MUTE_SIZE + 8 && y >= 0 && y <= BAR_Y + MUTE_SIZE + 8) return { kind: 'mute' };
   const left = getBarX(viewW);
@@ -62,6 +70,11 @@ export function hitTestBossHud(x: number, y: number, viewW: number): BossHudHit 
   if (y >= PILL_Y - TOUCH_MARGIN && y < rowSplit) {
     const index = Math.min(2, Math.floor((x - left) / (PILL_W + PILL_GAP)));
     return { kind: 'archetype', archetype: ARCHETYPE_ORDER[index] };
+  }
+  if (buffs.entries.length > 0 && y >= COMBO_Y && y <= CHIP_Y + CHIP_H + TOUCH_MARGIN) {
+    if (x >= left + BAR_WIDTH - ALL_CHIPS_W) return { kind: 'allBuffs' };
+    const entry = buffs.entries[Math.floor((x - left) / (CHIP_W + CHIP_GAP))];
+    return entry ? { kind: 'buff', stage: entry.stage } : null;
   }
   if (y >= rowSplit && y <= SLIDER_Y + SLIDER_H + TOUCH_MARGIN) {
     const index = Math.floor((x - left) / (SLIDER_W + PILL_GAP));
@@ -92,7 +105,8 @@ export function renderBossHud(
   stance: ArchetypeStance,
   audio: SoundEngine,
   arena: ArenaGimmick,
-  combo: ComboChain
+  combo: ComboChain,
+  buffs: EchoBuffs
 ): void {
   ctx.save();
   if (boss) {
@@ -101,6 +115,7 @@ export function renderBossHud(
     drawMuteButton(ctx, getMuteX(viewW), audio.muted);
     drawVolumeSliders(ctx, viewW, audio);
     drawComboChain(ctx, viewW, combo);
+    drawBuffChips(ctx, viewW, buffs);
     drawArenaBadges(ctx, viewW, stance, arena);
   }
   for (const popup of effects.popups) drawPopup(ctx, popup, camX, camY);
@@ -242,6 +257,29 @@ function drawComboChain(ctx: CanvasRenderingContext2D, viewW: number, combo: Com
   ctx.fillText(text, left + 8, COMBO_Y + 13);
 }
 
+/** One chip per unlocked boss buff, lit while equipped. The pause screen explains what each does. */
+function drawBuffChips(ctx: CanvasRenderingContext2D, viewW: number, buffs: EchoBuffs): void {
+  if (buffs.entries.length === 0) return;
+  const left = getBarX(viewW);
+  const drawChip = (x: number, w: number, label: string, lit: boolean, accent: string, fill: string) => {
+    ctx.fillStyle = lit ? fill : 'rgba(15, 23, 42, 0.72)';
+    ctx.fillRect(x, CHIP_Y, w, CHIP_H);
+    ctx.lineWidth = lit ? 1.5 : 1;
+    ctx.strokeStyle = lit ? accent : 'rgba(148, 163, 184, 0.45)';
+    ctx.strokeRect(x, CHIP_Y, w, CHIP_H);
+    ctx.fillStyle = lit ? '#f8fafc' : '#94a3b8';
+    ctx.fillText(label, x + w / 2, CHIP_Y + 15);
+  };
+
+  ctx.textAlign = 'center';
+  ctx.font = '700 11px system-ui, sans-serif';
+  buffs.entries.forEach((entry, i) => {
+    drawChip(left + i * (CHIP_W + CHIP_GAP), CHIP_W, `B${entry.stage}`, entry.equipped, '#38bdf8', 'rgba(14, 74, 110, 0.85)');
+  });
+  const all = buffs.allEquipped;
+  drawChip(left + BAR_WIDTH - ALL_CHIPS_W, ALL_CHIPS_W, all ? 'ALL OFF' : 'ALL ON', all, '#facc15', 'rgba(94, 74, 12, 0.85)');
+}
+
 /** The arena zone with the player's current stagger bonus, and a banner after dodging its pulse. */
 function drawArenaBadges(ctx: CanvasRenderingContext2D, viewW: number, stance: ArchetypeStance, arena: ArenaGimmick): void {
   if (!arena.config) return;
@@ -249,7 +287,7 @@ function drawArenaBadges(ctx: CanvasRenderingContext2D, viewW: number, stance: A
   const bonus = arena.getStaggerBonus(stance.active);
   const boosted = bonus > 1;
   const banner = arena.dodgeBanner;
-  const bannerText = banner?.perfect ? `HAZARD DODGED +${HAZARD_DODGE_STAGGER} STG` : 'HAZARD DODGED';
+  const bannerText = banner?.stagger ? `HAZARD DODGED +${banner.stagger} STG` : 'HAZARD DODGED';
 
   ctx.save();
   ctx.textAlign = 'left';

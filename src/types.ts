@@ -34,7 +34,7 @@ export const CHARACTER_DEFS: Record<CharacterId, CharacterDef> = {
     title: 'Rose-Sky Lantern',
     skillName: 'Radiant Nova',
     skillDesc: 'Wide 320px Pulse • 2 DMG • Fast Energy',
-    maxHp: 5,
+    maxHp: 100,
     moveSpeed: 325,
     slashDamage: 1,
     slashCooldown: 0.24,
@@ -54,7 +54,7 @@ export const CHARACTER_DEFS: Record<CharacterId, CharacterDef> = {
     title: 'Crimson Striker',
     skillName: 'Rose Crescent Wave',
     skillDesc: '2x Slash DMG • Starts w/ Dash • Energy Wave',
-    maxHp: 4,
+    maxHp: 80,
     moveSpeed: 385,
     slashDamage: 2,
     slashCooldown: 0.18,
@@ -73,8 +73,8 @@ export const CHARACTER_DEFS: Record<CharacterId, CharacterDef> = {
     name: 'Suankularb Aegis',
     title: 'Azure Guardian',
     skillName: 'Sanctuary Aegis',
-    skillDesc: '7 Max HP • Pulse Heals +1 HP & 2.5s Shield',
-    maxHp: 7,
+    skillDesc: '140 Max HP • Pulse Heals +20 HP & 2.5s Shield',
+    maxHp: 140,
     moveSpeed: 290,
     slashDamage: 1.5,
     slashCooldown: 0.27,
@@ -240,6 +240,7 @@ export interface Projectile {
   /** Downward acceleration, for lobbed shots. */
   gravity?: number;
   fromPlayer?: boolean;
+  /** To enemies for the player's shots; to the player for enemy shots that differ from the usual amount. */
   damage?: number;
   /** The archetype the player had when firing it. */
   archetype?: ArchetypeTag;

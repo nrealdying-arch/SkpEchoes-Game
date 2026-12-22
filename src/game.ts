@@ -1,5 +1,6 @@
 import { GameAssets, loadAllAssets } from './assets';
 import { SoundEngine, type AudioChannel } from './audio';
+import { AEGIS_PULSE_HEAL, PLAYER_DAMAGE } from './config/damage.config';
 import {
   CHARACTER_ARCHETYPE,
   HAZARD_DODGE_STAGGER,
@@ -20,6 +21,7 @@ import {
 } from './game/bossStateMachine';
 import { BEAM_RADIUS, CombatEffects } from './game/combatEffects';
 import { ComboChain } from './game/comboChain';
+import { EchoBuffs } from './game/echoBuffs';
 import { countSwitches, createStageStats, getStageRank, type StageClearSummary } from './game/stageStats';
 import { InputState, Player } from './player';
 import { GameRenderer, VIEW_H, VIEW_W } from './renderer';
@@ -41,6 +43,7 @@ import {
   ZoneId,
 } from './types';
 import { ARCHETYPE_ORDER, hitTestBossHud, sliderLevelAt, type BossHudHit } from './ui/bossHudOverlay';
+import { hitTestEchoBuffPanel, type EchoBuffHit } from './ui/echoBuffPanel';
 import { hitTestStageClearCard, type StageClearAction } from './ui/stageClearCard';
 import { createWorld } from './world';
 
@@ -98,9 +101,10 @@ export class Game {
   private particles: Particle[] = [];
   private pulseWaves: PulseWave[] = [];
   private effects = new CombatEffects();
-  private stance = new ArchetypeStance();
-  private arena = new ArenaGimmick();
-  private combo = new ComboChain();
+  private buffs = new EchoBuffs();
+  private stance = new ArchetypeStance(this.buffs);
+  private arena = new ArenaGimmick(this.buffs);
+  private combo = new ComboChain(this.buffs);
   private stageStats = createStageStats();
   private stageClear: StageClearSummary | null = null;
   private stageClearShownAt = 0;
@@ -370,6 +374,15 @@ export class Game {
         this.state = 'TITLE';
         return;
       }
+      if (this.state === 'PAUSED') {
+        const point = this.toViewPoint(e);
+        const hit = hitTestEchoBuffPanel(this.buffs, point.x, point.y);
+        if (hit) {
+          e.preventDefault();
+          this.toggleBuffs(hit);
+        }
+        return;
+      }
       if (this.state === 'STAGE_CLEAR' && this.stageClear) {
         e.preventDefault();
         const point = this.toViewPoint(e);
@@ -379,7 +392,7 @@ export class Game {
       }
       if (this.state === 'PLAYING' && this.getActiveBoss()) {
         const point = this.toViewPoint(e);
-        const hit = hitTestBossHud(point.x, point.y, VIEW_W);
+        const hit = hitTestBossHud(point.x, point.y, VIEW_W, this.buffs);
         if (hit) {
           e.preventDefault();
           this.pressBossHud(hit, e.pointerId, point.x);
@@ -416,6 +429,8 @@ export class Game {
   private pressBossHud(hit: BossHudHit, pointerId: number, x: number): void {
     if (hit.kind === 'archetype') {
       this.selectArchetype(hit.archetype);
+    } else if (hit.kind === 'buff' || hit.kind === 'allBuffs') {
+      this.toggleBuffs(hit);
     } else if (hit.kind === 'mute') {
       if (!this.audio.toggleMute()) this.audio.playArchetypeSwitch('scan');
     } else if (hit.kind === 'reset') {
@@ -428,11 +443,22 @@ export class Game {
     }
   }
 
+  private toggleBuffs(hit: EchoBuffHit): void {
+    if (this.buffs.entries.length === 0) return;
+    const equipped = hit.kind === 'buff' ? this.buffs.toggle(hit.stage) : this.buffs.toggleAll();
+    this.audio.playArchetypeSwitch(equipped ? 'mobility' : 'heavy');
+  }
+
   private handleGlobalKeyPress(code: string): void {
     this.audio.unlock();
 
     if (code === 'KeyM') {
       this.audio.toggleMute();
+      return;
+    }
+
+    if (code === 'KeyB' && (this.state === 'PLAYING' || this.state === 'PAUSED')) {
+      this.toggleBuffs({ kind: 'allBuffs' });
       return;
     }
 
@@ -656,6 +682,7 @@ export class Game {
       stance: this.stance,
       arena: this.arena,
       combo: this.combo,
+      buffs: this.buffs,
       stageClear: this.state === 'STAGE_CLEAR' ? this.stageClear : null,
       audio: this.audio,
       camX: this.camX,
@@ -783,7 +810,7 @@ export class Game {
     if (this.player.y > zone.height + 60) {
       this.audio.playHurt();
       this.addShake(0.5);
-      this.player.hp = Math.max(0, this.player.hp - 1);
+      this.player.hp = Math.max(0, this.player.hp - PLAYER_DAMAGE.fall);
       if (this.player.hp <= 0) {
         this.state = 'GAME_OVER';
         return;
@@ -876,9 +903,9 @@ export class Game {
       });
       this.audio.playSlash();
     } else if (this.player.characterId === 'aegis') {
-      // Suankularb Aegis: Restore +1 HP & grant 2.5s Sanctuary Shield!
+      // Suankularb Aegis: Restore HP & grant 2.5s Sanctuary Shield!
       if (this.player.hp < this.player.maxHp) {
-        this.player.hp = Math.min(this.player.maxHp, this.player.hp + 1);
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + AEGIS_PULSE_HEAL);
       }
       this.player.shieldTimer = 2.5;
       this.audio.playShrine();
@@ -1099,6 +1126,7 @@ export class Game {
       bossName: boss.bossName ?? 'Guardian',
       totalSwitches: countSwitches(this.stageStats),
       rank: getStageRank(this.stageStats),
+      newBuff: this.buffs.unlock(stage as StageId),
     };
   }
 
@@ -1191,7 +1219,8 @@ export class Game {
 
       if (rectsOverlap(pRect, { x: e.x + 8, y: e.y + 8, w: e.w - 16, h: e.h - 12 })) {
         const knockDir = this.player.cx < e.x + e.w / 2 ? -1 : 1;
-        if (this.player.takeDamage(1, knockDir)) {
+        const damage = e.type === 'boss' ? PLAYER_DAMAGE.bossTouch : PLAYER_DAMAGE.mobTouch;
+        if (this.player.takeDamage(damage, knockDir)) {
           this.audio.playHurt();
           this.addShake(0.48);
           this.hitstopTimer = 0.065;
@@ -1358,7 +1387,7 @@ export class Game {
         };
         if (rectsOverlap(cleave, this.player)) {
           b.hitThisSwing = true;
-          if (this.player.takeDamage(1, b.facing)) {
+          if (this.player.takeDamage(PLAYER_DAMAGE.bossSwing, b.facing)) {
             this.audio.playHurt();
             this.addShake(0.55);
             this.hitstopTimer = 0.08;
@@ -1552,6 +1581,7 @@ export class Game {
             life: 1.8,
             maxLife: 1.8,
             color: '#c46bff',
+            damage: PLAYER_DAMAGE.bossShockwave,
             fromBoss: true,
           });
         }
@@ -1580,6 +1610,7 @@ export class Game {
         life: 2.4,
         maxLife: 2.4,
         color: '#ff4d6d',
+        damage: PLAYER_DAMAGE.bossLockedOrb,
         fromBoss: true,
       });
       return;
@@ -1589,7 +1620,7 @@ export class Game {
     this.addShake(0.3);
     const { cx, cy, w } = this.player;
     if (distanceToSegment(cx, cy, core.x, core.y, target.x, target.y) <= BEAM_RADIUS + w / 2) {
-      this.resolveShotHit(cx, cy, cx >= core.x ? 1 : -1);
+      this.resolveShotHit(cx, cy, cx >= core.x ? 1 : -1, PLAYER_DAMAGE.bossBeam);
     }
   }
 
@@ -1602,10 +1633,12 @@ export class Game {
     this.audio.playBossSlam();
     this.addShake(0.4);
     if (!this.arena.playerInside) return;
-    const result = this.resolveShotHit(cx, cy, cx >= this.arena.centerX ? 1 : -1, HAZARD_DODGE_STAGGER);
+    const knockDir = cx >= this.arena.centerX ? 1 : -1;
+    const dodgeStagger = HAZARD_DODGE_STAGGER + this.buffs.modifiers.dodgeStagger;
+    const result = this.resolveShotHit(cx, cy, knockDir, this.arena.hazardDamage, dodgeStagger);
     if (result === 'hit') return;
     this.stageStats.hazardsDodged++;
-    this.arena.showDodge(result === 'perfect');
+    this.arena.showDodge(result === 'perfect' ? dodgeStagger : 0);
     this.audio.playHazardDodged();
   }
 
@@ -1614,9 +1647,10 @@ export class Game {
     x: number,
     y: number,
     knockDir: 1 | -1,
+    damage: number,
     dodgeStagger = Math.round(PERFECT_DODGE_STAGGER * this.arena.getStaggerBonus(this.stance.active))
   ): 'hit' | 'perfect' | 'evade' {
-    if (this.player.takeDamage(1, knockDir, SHOT_INVULN_SECONDS)) {
+    if (this.player.takeDamage(damage, knockDir, SHOT_INVULN_SECONDS)) {
       this.effects.spawnBurst(x, y, 'hit');
       this.audio.playHurt();
       this.addShake(0.42);
@@ -1675,7 +1709,8 @@ export class Game {
       }
 
       if (rectsOverlap(pRect, prRect)) {
-        this.resolveShotHit(pr.x, pr.y, pr.vx >= 0 ? 1 : -1);
+        const damage = pr.damage ?? (pr.fromBoss ? PLAYER_DAMAGE.bossShot : PLAYER_DAMAGE.mobShot);
+        this.resolveShotHit(pr.x, pr.y, pr.vx >= 0 ? 1 : -1, damage);
         this.projectiles.splice(i, 1);
       }
     }

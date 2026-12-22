@@ -1,5 +1,6 @@
 import { STAGE_ARENA_GIMMICKS, type ArchetypeTag, type StageArenaGimmick, type StageId } from '../config/monsters.config';
 import type { Enemy } from '../types';
+import type { EchoBuffs } from './echoBuffs';
 
 /** Bosses are about 2.5 m tall and drawn about 215 px tall. */
 const PIXELS_PER_METER = 80;
@@ -20,7 +21,9 @@ export class ArenaGimmick {
   private hazardTimer = 0;
   private pulseTimer = 0;
   /** The latest dodged pulse, while its HUD banner shows. */
-  public dodgeBanner: { perfect: boolean; timer: number } | null = null;
+  public dodgeBanner: { stagger: number; timer: number } | null = null;
+
+  constructor(private buffs: EchoBuffs) {}
 
   public reset(): void {
     this.config = null;
@@ -30,8 +33,9 @@ export class ArenaGimmick {
     this.dodgeBanner = null;
   }
 
-  public showDodge(perfect: boolean): void {
-    this.dodgeBanner = { perfect, timer: DODGE_BANNER_SECONDS };
+  /** @param stagger what the dodge added to the boss's bar, 0 if nothing */
+  public showDodge(stagger: number): void {
+    this.dodgeBanner = { stagger, timer: DODGE_BANNER_SECONDS };
   }
 
   /** Returns true on the frame the zone pulses. */
@@ -75,6 +79,11 @@ export class ArenaGimmick {
     return (this.config?.bandHalfWidth ?? 0) * PIXELS_PER_METER;
   }
 
+  public get hazardDamage(): number {
+    if (!this.config) return 0;
+    return Math.max(1, Math.round(this.config.hazardDamage * (1 - this.buffs.modifiers.hazardDamageReduction)));
+  }
+
   /** 0 before the warning, rising to 1 when the zone pulses. */
   public get warningProgress(): number {
     return this.config ? Math.max(0, 1 - this.hazardTimer / WARNING_SECONDS) : 0;
@@ -88,8 +97,9 @@ export class ArenaGimmick {
   /** Multiplies the stagger the player adds right now. */
   public getStaggerBonus(archetype: ArchetypeTag): number {
     if (!this.config) return 1;
-    const zoneBonus = this.playerInside ? this.config.resonanceStaggerBonus : 1;
-    const scanBonus = archetype === 'scan' ? this.config.scanRevealMultiplier : 1;
+    const { zoneStagger, scanStagger } = this.buffs.modifiers;
+    const zoneBonus = this.playerInside ? this.config.resonanceStaggerBonus + zoneStagger : 1;
+    const scanBonus = archetype === 'scan' ? this.config.scanRevealMultiplier + scanStagger : 1;
     return Number((zoneBonus * scanBonus).toFixed(2));
   }
 }

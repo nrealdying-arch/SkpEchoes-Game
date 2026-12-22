@@ -6,6 +6,7 @@ import { drawArenaGimmick } from './game/arenaGimmickRenderer';
 import { getTelegraphCue, getTelegraphProgress, LOCK_ON_FREEZE_AT } from './game/bossStateMachine';
 import type { CombatEffects } from './game/combatEffects';
 import type { ComboChain } from './game/comboChain';
+import type { EchoBuffs } from './game/echoBuffs';
 import type { StageClearSummary } from './game/stageStats';
 import { EnemyModels } from './game/enemyModels';
 import type { DrawnModel } from './game/enemyModelRenderer';
@@ -25,6 +26,7 @@ import {
   ZoneData,
 } from './types';
 import { renderBossHud } from './ui/bossHudOverlay';
+import { renderEchoBuffPanel } from './ui/echoBuffPanel';
 import { renderStageClearCard } from './ui/stageClearCard';
 
 export interface RenderContextData {
@@ -44,6 +46,7 @@ export interface RenderContextData {
   stance: ArchetypeStance;
   arena: ArenaGimmick;
   combo: ComboChain;
+  buffs: EchoBuffs;
   stageClear: StageClearSummary | null;
   audio: SoundEngine;
   camX: number;
@@ -66,6 +69,7 @@ export interface RenderContextData {
 
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
+const HP_PER_VESSEL = 20;
 
 const INTRO_SLIDES = [
   {
@@ -177,7 +181,7 @@ export class GameRenderer {
       ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     }
 
-    if (data.state === 'PAUSED') this.renderPauseOverlay(ctx, data.muted);
+    if (data.state === 'PAUSED') this.renderPauseOverlay(ctx, data.muted, data.buffs);
     else if (data.state === 'GAME_OVER') this.renderGameOverOverlay(ctx, data.time);
     else if (data.stageClear) renderStageClearCard(ctx, data.stageClear, VIEW_W, VIEW_H);
     else if (data.state === 'VICTORY') this.renderVictoryOverlay(ctx, data);
@@ -385,10 +389,10 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  private renderControlsCard(ctx: CanvasRenderingContext2D): void {
+  private renderControlsCard(ctx: CanvasRenderingContext2D, centerX = VIEW_W / 2): void {
     const cw = 540;
     const ch = 310;
-    const x = VIEW_W / 2 - cw / 2;
+    const x = centerX - cw / 2;
     const y = VIEW_H / 2 - ch / 2 + 25;
     ctx.fillStyle = 'rgba(8, 11, 24, 0.92)';
     this.roundRect(ctx, x, y, cw, ch, 14);
@@ -400,7 +404,7 @@ export class GameRenderer {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#f5c368';
     ctx.font = '600 22px Cinzel, serif';
-    ctx.fillText('CONTROLS', VIEW_W / 2, y + 38);
+    ctx.fillText('CONTROLS', centerX, y + 38);
 
     const rows: Array<[string, string]> = [
       ['A / D  or  ← / →', 'Move Spirit'],
@@ -1375,11 +1379,13 @@ export class GameRenderer {
       ctx.stroke();
     }
 
-    // Sculpted Health Vessels (5 SKP Pink-to-Sky-Blue spirit crystals)
-    for (let i = 0; i < p.maxHp; i++) {
+    // Sculpted Health Vessels (SKP Pink-to-Sky-Blue spirit crystals, 20 HP each)
+    const vessels = Math.ceil(p.maxHp / HP_PER_VESSEL);
+    for (let i = 0; i < vessels; i++) {
       const vx = baseX + 86 + i * 32;
       const vy = baseY + 18;
-      const filled = i < p.hp;
+      const fill = Math.min(1, Math.max(0, p.hp / HP_PER_VESSEL - i));
+      const filled = fill > 0;
       ctx.save();
       ctx.translate(vx, vy);
       ctx.beginPath();
@@ -1387,24 +1393,30 @@ export class GameRenderer {
       ctx.bezierCurveTo(11, -6, 11, 8, 0, 14);
       ctx.bezierCurveTo(-11, 8, -11, -6, 0, -12);
       ctx.closePath();
+      ctx.fillStyle = 'rgba(12, 16, 30, 0.74)';
+      ctx.fill();
       if (filled) {
+        ctx.save();
+        ctx.clip();
         const hg = ctx.createLinearGradient(-8, -12, 8, 14);
         hg.addColorStop(0, '#72eeff');
         hg.addColorStop(0.5, '#ff7bc4');
         hg.addColorStop(1, '#b83c82');
         ctx.fillStyle = hg;
+        ctx.fillRect(-12, 14 - 26 * fill, 24, 26 * fill);
+        ctx.restore();
         ctx.shadowColor = 'rgba(255, 114, 192, 0.7)';
         ctx.shadowBlur = 10;
-      } else {
-        ctx.fillStyle = 'rgba(12, 16, 30, 0.74)';
       }
-      ctx.fill();
-      ctx.shadowBlur = 0;
       ctx.strokeStyle = filled ? '#f5c368' : 'rgba(150, 162, 192, 0.42)';
       ctx.lineWidth = 1.5;
       ctx.stroke();
       ctx.restore();
     }
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#fdf0d0';
+    ctx.font = '700 14px system-ui, sans-serif';
+    ctx.fillText(String(Math.ceil(p.hp)), baseX + 72 + vessels * 32, baseY + 24);
 
     // Pink-Blue Lantern Energy Bar + Lantern Icon underneath vessels
     const eFrac = p.energy / p.maxEnergy;
@@ -1514,7 +1526,8 @@ export class GameRenderer {
       const tw = 640;
       const th = 92;
       const tx = VIEW_W / 2 - tw / 2;
-      const ty = 192;
+      // Below the boss HUD while it shows
+      const ty = boss ? 226 : 192;
       ctx.fillStyle = 'rgba(7, 10, 22, 0.88)';
       this.roundRect(ctx, tx, ty, tw, th, 10);
       ctx.fill();
@@ -1532,15 +1545,20 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    renderBossHud(ctx, VIEW_W, VIEW_H, data.camX, data.camY, data.time, boss, data.effects, data.stance, data.audio, data.arena, data.combo);
+    renderBossHud(ctx, VIEW_W, VIEW_H, data.camX, data.camY, data.time, boss, data.effects, data.stance, data.audio, data.arena, data.combo, data.buffs);
 
     ctx.restore();
   }
 
-  private renderPauseOverlay(ctx: CanvasRenderingContext2D, muted: boolean): void {
+  private renderPauseOverlay(ctx: CanvasRenderingContext2D, muted: boolean, buffs: EchoBuffs): void {
     ctx.fillStyle = 'rgba(5, 7, 16, 0.72)';
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-    this.renderControlsCard(ctx);
+    if (buffs.entries.length > 0) {
+      this.renderControlsCard(ctx, 320);
+      renderEchoBuffPanel(ctx, buffs);
+    } else {
+      this.renderControlsCard(ctx);
+    }
     ctx.textAlign = 'center';
     ctx.fillStyle = '#fdf3dc';
     ctx.font = '700 40px Cinzel, serif';

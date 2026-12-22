@@ -123,6 +123,17 @@ export function renderStageClearCard(
     y + 212
   );
 
+  if (summary.newBuff) {
+    ctx.fillStyle = '#7dd3fc';
+    ctx.font = '700 14px system-ui, sans-serif';
+    ctx.fillText(
+      `NEW BUFF: ${summary.newBuff.name}  •  ${summary.newBuff.effects}`,
+      left,
+      y + 244,
+      CARD_W - PADDING * 2
+    );
+  }
+
   ctx.textAlign = 'center';
   for (const button of getButtons(summary, viewW, viewH)) {
     const primary = button.action === 'next';

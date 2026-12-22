@@ -268,6 +268,8 @@ export interface StageArenaGimmick {
   /** Multiplies it again while the player uses the scan archetype, anywhere in the arena. */
   scanRevealMultiplier: number;
   hazardIntervalSec: number;
+  /** HP the pulse costs before buffs. */
+  hazardDamage: number;
 }
 
 /** Stages without an entry have no arena gimmick. The bonuses and intervals are starting values to tune. */
@@ -280,6 +282,7 @@ export const STAGE_ARENA_GIMMICKS: Partial<Record<StageId, StageArenaGimmick>> =
     resonanceStaggerBonus: 1.25,
     scanRevealMultiplier: 1.15,
     hazardIntervalSec: 8,
+    hazardDamage: 14,
   },
   8: {
     gimmickType: 'auditorium_slope_wave',
@@ -289,6 +292,7 @@ export const STAGE_ARENA_GIMMICKS: Partial<Record<StageId, StageArenaGimmick>> =
     resonanceStaggerBonus: 1.3,
     scanRevealMultiplier: 1.15,
     hazardIntervalSec: 7.5,
+    hazardDamage: 14,
   },
   9: {
     gimmickType: 'flagship_sovereign_storm',
@@ -298,5 +302,6 @@ export const STAGE_ARENA_GIMMICKS: Partial<Record<StageId, StageArenaGimmick>> =
     resonanceStaggerBonus: 1.35,
     scanRevealMultiplier: 1.15,
     hazardIntervalSec: 6.5,
+    hazardDamage: 14,
   },
 };

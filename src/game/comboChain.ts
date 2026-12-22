@@ -1,4 +1,5 @@
 import type { ArchetypeTag } from '../config/monsters.config';
+import type { EchoBuffs } from './echoBuffs';
 
 export type ComboChainStep = 'idle' | 'exposed' | 'primed';
 
@@ -24,6 +25,8 @@ export class ComboChain {
   private durationSeconds = 0;
   private bannerTimer = 0;
 
+  constructor(private buffs: EchoBuffs) {}
+
   public reset(): void {
     this.setStep('idle', 0);
     this.finisherCount = 0;
@@ -39,7 +42,7 @@ export class ComboChain {
   public registerHit(archetype: ArchetypeTag, isStaggered: boolean): ComboHit {
     // A scan shot that lands late must not undo a chain that is already primed
     if (archetype === 'scan' && this.step !== 'primed') {
-      this.setStep('exposed', EXPOSED_SECONDS);
+      this.setStep('exposed', EXPOSED_SECONDS + this.buffs.modifiers.scanStepSeconds);
       return { damageMultiplier: 1.05, bonusStagger: 4, isFinisher: false };
     }
     if (archetype === 'mobility' && this.step === 'exposed') {
@@ -47,7 +50,8 @@ export class ComboChain {
       return { damageMultiplier: 1.15, bonusStagger: 8, isFinisher: false };
     }
     if (archetype === 'heavy' && this.step === 'primed') {
-      const damageMultiplier = isStaggered ? STAGGERED_FINISHER_MULTIPLIER : FINISHER_MULTIPLIER;
+      const base = isStaggered ? STAGGERED_FINISHER_MULTIPLIER : FINISHER_MULTIPLIER;
+      const damageMultiplier = base + this.buffs.modifiers.finisherDamage;
       this.setStep('idle', 0);
       this.finisherCount++;
       this.finisherBonusPercent = Math.round((damageMultiplier - 1) * 100);

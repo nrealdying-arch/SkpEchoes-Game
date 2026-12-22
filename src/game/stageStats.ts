@@ -1,5 +1,6 @@
 import type { ArchetypeTag } from '../config/monsters.config';
 import type { ZoneId } from '../types';
+import type { EchoBuffEntry } from './echoBuffs';
 
 export type StageRank = 'S' | 'A' | 'B' | 'C';
 
@@ -21,6 +22,8 @@ export interface StageClearSummary extends StageStats {
   bossName: string;
   totalSwitches: number;
   rank: StageRank;
+  /** The boss's buff, the first time it is beaten. */
+  newBuff: EchoBuffEntry | null;
 }
 
 export function createStageStats(): StageStats {
