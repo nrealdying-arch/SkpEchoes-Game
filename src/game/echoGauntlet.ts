@@ -10,6 +10,7 @@ import {
 } from '../config/gauntlet.config';
 import type { StageId } from '../config/monsters.config';
 import type { Enemy } from '../types';
+import { BoonDraft, evaluateBadges, type BadgeEvaluation } from './boonAndBadges';
 import { makeAnomaly, shuffle } from './echoAnomaly';
 import type { GauntletRecord, NewRecords } from './gauntletRecords';
 import type { StageClearSummary, StageRank } from './stageStats';
@@ -37,6 +38,8 @@ export interface GauntletSummary {
   /** The record for this modifier before the run. */
   previousBest: GauntletRecord | null;
   newRecords: NewRecords | null;
+  /** Empty when the player fell before the last boss. */
+  badges: readonly BadgeEvaluation[];
 }
 
 /** One attempt at a row of randomly drawn bosses. */
@@ -44,6 +47,7 @@ export class GauntletRun {
   public readonly stages: readonly StageId[] = drawStages();
   public round = 0;
   public readonly rounds: StageClearSummary[] = [];
+  public readonly boons = new BoonDraft();
   private seconds = 0;
 
   constructor(public readonly options: GauntletOptions) {}
@@ -87,6 +91,12 @@ export class GauntletRun {
 
   public get finishers(): number {
     return this.rounds.reduce((sum, round) => sum + round.finishers, 0);
+  }
+
+  public getBadges(): BadgeEvaluation[] {
+    // The last boss always comes from a stage with hazards
+    const hazardHits = this.rounds.reduce((sum, round) => sum + round.hazardHitsTaken, 0);
+    return evaluateBadges('gauntlet', { hazardHits, finishers: this.finishers, fightSeconds: this.elapsedSeconds });
   }
 
   public getRank(): StageRank {

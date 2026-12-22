@@ -1,6 +1,6 @@
 import type { ArchetypeTag, StageMobSpawnSpec } from './config/monsters.config';
 
-export type GameState = 'LOADING' | 'TITLE' | 'INTRO' | 'PLAYING' | 'PAUSED' | 'GAME_OVER' | 'STAGE_CLEAR' | 'VICTORY' | 'GAUNTLET_SETUP' | 'GAUNTLET_RESULT';
+export type GameState = 'LOADING' | 'TITLE' | 'INTRO' | 'PLAYING' | 'PAUSED' | 'GAME_OVER' | 'STAGE_CLEAR' | 'VICTORY' | 'GAUNTLET_SETUP' | 'GAUNTLET_RESULT' | 'BOON_DRAFT';
 
 export type ZoneId = 'zone1' | 'zone2' | 'zone3' | 'zone4' | 'zone5' | 'zone6' | 'zone7' | 'zone8' | 'zone9';
 
