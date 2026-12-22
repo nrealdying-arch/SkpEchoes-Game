@@ -59,7 +59,7 @@ const ART_GAP = 6;
 const ART_H = 24;
 const ART_W = (BAR_WIDTH - ART_GAP * 2) / 3;
 
-export interface BossHudData {
+export interface BossHudSnapshot {
   camX: number;
   camY: number;
   time: number;
@@ -84,7 +84,7 @@ function getRows({
   arena,
   compact,
   gauntlet = null,
-}: Pick<BossHudData, 'buffs' | 'arena' | 'compact'> & Partial<Pick<BossHudData, 'gauntlet'>>) {
+}: Pick<BossHudSnapshot, 'buffs' | 'arena' | 'compact'> & Partial<Pick<BossHudSnapshot, 'gauntlet'>>) {
   let y = COMBO_Y + ROW_H + ROW_GAP;
   const place = (shown: boolean, height: number): number | null => {
     if (!shown) return null;
@@ -104,7 +104,7 @@ function getRows({
   return { chipY, buffTotalY, zoneY, mobY, artsY, gaugeY, gauntletY, bottom: y };
 }
 
-export function getBossHudBottom(data: BossHudData): number {
+export function getBossHudBottom(data: BossHudSnapshot): number {
   return getRows(data).bottom;
 }
 
@@ -169,7 +169,7 @@ export function renderBossHud(
   viewW: number,
   viewH: number,
   boss: Enemy | undefined,
-  data: BossHudData
+  data: BossHudSnapshot
 ): void {
   const { camX, camY, time, effects, stance, audio, arena, combo, buffs, waveMobs, gauntlet, pacing } = data;
   ctx.save();

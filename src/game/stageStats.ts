@@ -31,7 +31,7 @@ export interface StageClearSummary extends StageStats {
   rank: StageRank;
   badges: readonly BadgeEvaluation[];
   /** The boss's buff, the first time it is beaten. */
-  newBuff: EchoBuffEntry | null;
+  unlockedBuff: EchoBuffEntry | null;
 }
 
 export function createStageStats(): StageStats {

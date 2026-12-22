@@ -1495,7 +1495,7 @@ export class Game {
     this.stageClear = summary;
   }
 
-  private summarizeStage(boss: Enemy, newBuff: EchoBuffEntry | null): StageClearSummary {
+  private summarizeStage(boss: Enemy, unlockedBuff: EchoBuffEntry | null): StageClearSummary {
     const stage = ALL_ZONES.indexOf(this.currentZoneId) + 1;
     return {
       ...this.stageStats,
@@ -1512,7 +1512,7 @@ export class Game {
         finishers: this.stageStats.finishers,
         fightSeconds: this.stageStats.fightSeconds,
       }),
-      newBuff,
+      unlockedBuff,
     };
   }
 

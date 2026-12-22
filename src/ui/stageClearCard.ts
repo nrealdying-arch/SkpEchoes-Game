@@ -125,13 +125,13 @@ export function renderStageClearCard(
 
   drawBadgeChips(ctx, summary.badges, left, y + 250, CARD_W - PADDING * 2);
 
-  if (summary.newBuff) {
+  if (summary.unlockedBuff) {
     ctx.fillStyle = '#7dd3fc';
     ctx.font = '700 14px system-ui, sans-serif';
-    ctx.fillText(`NEW BUFF: ${summary.newBuff.name}`, left, y + 322);
+    ctx.fillText(`NEW BUFF: ${summary.unlockedBuff.name}`, left, y + 322);
     ctx.fillStyle = '#cbd5e1';
     ctx.font = '600 13px system-ui, sans-serif';
-    fillWrapped(ctx, summary.newBuff.effects, left, y + 342, CARD_W - PADDING * 2, 18);
+    fillWrapped(ctx, summary.unlockedBuff.effects, left, y + 342, CARD_W - PADDING * 2, 18);
   }
 
   ctx.textAlign = 'center';
