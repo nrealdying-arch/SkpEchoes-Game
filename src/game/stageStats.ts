@@ -1,4 +1,4 @@
-import type { ArchetypeTag } from '../config/monsters.config';
+import type { ArchetypeTag, StageId } from '../config/monsters.config';
 import type { ZoneId } from '../types';
 import type { BadgeEvaluation } from './boonAndBadges';
 import type { EchoBuffEntry } from './echoBuffs';
@@ -52,16 +52,25 @@ export function countSwitches({ switches }: StageStats): number {
   return switches.heavy + switches.mobility + switches.scan;
 }
 
-export function getStageRank(stats: StageStats): StageRank {
+/** A brisk fight against the stage's boss. Later bosses have more HP. */
+export function getStageParSeconds(stage: StageId): number {
+  return 16 + stage * 3;
+}
+
+/** Counts only what the player did well; pulses that hit are left to the NO HAZARD HIT badge. */
+export function getStageRank(stats: StageStats, stage: StageId): StageRank {
+  // Longer fights give more chances to score, so later stages ask for more
+  const scoreForS = 100 + stage * 20;
   const score =
     stats.hazardsDodged * 20 +
     stats.finishers * 25 +
     stats.perfectDodges * 15 +
     stats.deflects * 15 +
     stats.staggers * 12 +
-    Math.min(countSwitches(stats) * 5, 30);
-  if (score >= 120) return 'S';
-  if (score >= 75) return 'A';
-  if (score >= 40) return 'B';
+    Math.min(countSwitches(stats) * 5, 30) +
+    Math.max(0, getStageParSeconds(stage) - stats.fightSeconds) * 2;
+  if (score >= scoreForS) return 'S';
+  if (score >= scoreForS * 0.62) return 'A';
+  if (score >= scoreForS * 0.33) return 'B';
   return 'C';
 }

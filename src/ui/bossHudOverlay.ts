@@ -186,7 +186,7 @@ export function renderBossHud(
     if (rows.zoneY !== null) drawArenaBadges(ctx, viewW, rows.zoneY, stance, arena);
     drawWaveMobs(ctx, viewW, rows.mobY, waveMobs);
     if (rows.artsY !== null) drawEchoArts(ctx, viewW, rows.artsY, data.echoArts);
-    if (rows.gaugeY !== null) drawResonance(ctx, viewW, rows.gaugeY, data.resonance);
+    if (rows.gaugeY !== null) drawResonance(ctx, viewW, rows.gaugeY, data.resonance, data.echoArts.boostPercent);
     if (gauntlet && rows.gauntletY !== null) drawGauntletProgress(ctx, viewW, rows.gauntletY, gauntlet, data.compact);
   } else if (pacing.phase !== 'cleared') {
     drawStagePacing(ctx, viewW, pacing);
@@ -209,17 +209,18 @@ function drawBars(ctx: CanvasRenderingContext2D, viewW: number, time: number, bo
   ctx.fillStyle = '#f43f5e';
   ctx.fillRect(x, BAR_Y, BAR_WIDTH * Math.max(0, boss.hp / boss.maxHp), 14);
   if (boss.weaknessByPhase) drawPhaseMarks(ctx, x, boss);
-  ctx.fillStyle = staggered ? '#facc15' : '#38bdf8';
+  const resisting = !staggered && Boolean(boss.staggerResist);
+  ctx.fillStyle = staggered ? '#facc15' : resisting ? '#7c8aa0' : '#38bdf8';
   ctx.fillRect(x, BAR_Y + 18, BAR_WIDTH * (staggered ? 1 : stagger / MAX_STAGGER), 8);
 
   ctx.textAlign = 'left';
   ctx.fillStyle = '#e2e8f0';
   ctx.font = '600 14px Cinzel, serif';
-  ctx.fillText((boss.bossName ?? '').toUpperCase(), x, BAR_Y + 44, BAR_WIDTH - (staggered ? 180 : 125));
+  ctx.fillText((boss.bossName ?? '').toUpperCase(), x, BAR_Y + 44, BAR_WIDTH - (staggered || resisting ? 190 : 125));
   if (!staggered) {
     ctx.textAlign = 'right';
     ctx.font = LABEL_FONT;
-    ctx.fillText(`STAGGER ${Math.round(stagger)}/${MAX_STAGGER}`, x + BAR_WIDTH, BAR_Y + 43);
+    ctx.fillText(`${resisting ? 'RESISTING • ' : ''}STAGGER ${Math.round(stagger)}/${MAX_STAGGER}`, x + BAR_WIDTH, BAR_Y + 43);
     return;
   }
 
@@ -565,7 +566,13 @@ function drawWaveMobs(ctx: CanvasRenderingContext2D, viewW: number, y: number | 
 }
 
 /** Charge towards the skill cooldown boost, or the time left of it. */
-function drawResonance(ctx: CanvasRenderingContext2D, viewW: number, y: number, resonance: ResonanceGauge): void {
+function drawResonance(
+  ctx: CanvasRenderingContext2D,
+  viewW: number,
+  y: number,
+  resonance: ResonanceGauge,
+  boostPercent: number
+): void {
   const left = getBarX(viewW);
   const { isActive, fillRatio } = resonance;
   ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
@@ -580,7 +587,7 @@ function drawResonance(ctx: CanvasRenderingContext2D, viewW: number, y: number, 
   ctx.lineWidth = 3;
   ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
   ctx.fillStyle = '#f8fafc';
-  const text = isActive ? 'ECHO RESONANCE • SKILL COOLDOWNS -40%' : `ECHO RESONANCE ${Math.round(fillRatio * 100)}%`;
+  const text = isActive ? `ECHO RESONANCE • SKILL COOLDOWNS -${boostPercent}%` : `ECHO RESONANCE ${Math.round(fillRatio * 100)}%`;
   ctx.strokeText(text, left + BAR_WIDTH / 2, y + 10);
   ctx.fillText(text, left + BAR_WIDTH / 2, y + 10);
 }

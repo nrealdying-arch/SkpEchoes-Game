@@ -2,6 +2,7 @@ import {
   FINAL_BOSS_MIN_STAGE,
   GAUNTLET_BOSS_COUNT,
   GAUNTLET_MODE_ID,
+  GAUNTLET_PAR_SECONDS,
   GAUNTLET_RANK_SCORES,
   GAUNTLET_SCORE,
   HP_STEP_PER_BOSS,
@@ -10,7 +11,7 @@ import {
 } from '../config/gauntlet.config';
 import type { StageId } from '../config/monsters.config';
 import type { Enemy } from '../types';
-import { BoonDraft, evaluateBadges, type BadgeEvaluation } from './boonAndBadges';
+import { BoonDraft, evaluateBadges, GAUNTLET_FINISHER_GOAL, type BadgeEvaluation } from './boonAndBadges';
 import { makeAnomaly, shuffle } from './echoAnomaly';
 import type { GauntletRecord, NewRecords } from './gauntletRecords';
 import type { StageClearSummary, StageRank } from './stageStats';
@@ -96,7 +97,13 @@ export class GauntletRun {
   public getBadges(): BadgeEvaluation[] {
     // The last boss always comes from a stage with hazards
     const hazardHits = this.rounds.reduce((sum, round) => sum + round.hazardHitsTaken, 0);
-    return evaluateBadges('gauntlet', { hazardHits, finishers: this.finishers, fightSeconds: this.elapsedSeconds });
+    return evaluateBadges({
+      hazardHits,
+      finishers: this.finishers,
+      finisherGoal: GAUNTLET_FINISHER_GOAL,
+      fightSeconds: this.elapsedSeconds,
+      secondsLimit: Math.round(GAUNTLET_PAR_SECONDS * this.options.modifier.bossHpMult),
+    });
   }
 
   public getRank(): StageRank {

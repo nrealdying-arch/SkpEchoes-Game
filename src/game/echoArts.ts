@@ -29,6 +29,8 @@ export interface EchoArtsSnapshot {
   slots: Record<ArchetypeTag, EchoArtSlotSnapshot>;
   /** True while full resonance speeds the cooldowns up. */
   boosted: boolean;
+  /** How much resonance shortens them now, which is less when buffs already shorten them a lot. */
+  boostPercent: number;
 }
 
 export const ECHO_ART_SPECS: Record<ArchetypeTag, EchoArtSpec> = {
@@ -83,15 +85,21 @@ export class EchoArtsController {
   /** The full length of each running cooldown; buffs can shorten it. */
   private duration: Record<ArchetypeTag, number> = { scan: 1, mobility: 1, heavy: 1 };
   private boosted = false;
+  private boostPercent = 0;
 
   public reset(): void {
     this.remaining = { scan: 0, mobility: 0, heavy: 0 };
     this.boosted = false;
   }
 
-  /** cooldownScale shortens running cooldowns; together with buffs they never drop below MIN_COOLDOWN_SCALE. */
-  public update(dt: number, cooldownScale = 1): void {
+  /**
+   * cooldownScale shortens running cooldowns; together with buffs they never drop below MIN_COOLDOWN_SCALE.
+   * @param buffScale what buffs leave of a new cooldown, to tell how much the boost is worth
+   */
+  public update(dt: number, cooldownScale: number, buffScale: number): void {
     this.boosted = cooldownScale < 1;
+    const effective = Math.min(1, Math.max(cooldownScale, MIN_COOLDOWN_SCALE / buffScale));
+    this.boostPercent = Math.round((1 - effective) * 100);
     for (const tag of ECHO_ART_ORDER) {
       const fastest = this.duration[tag] / (ECHO_ART_SPECS[tag].cooldownSec * MIN_COOLDOWN_SCALE);
       const rate = Math.min(1 / cooldownScale, Math.max(1, fastest));
@@ -126,6 +134,7 @@ export class EchoArtsController {
       activeArchetype,
       slots: { scan: slot('scan'), mobility: slot('mobility'), heavy: slot('heavy') },
       boosted: this.boosted,
+      boostPercent: this.boostPercent,
     };
   }
 }

@@ -70,6 +70,7 @@ export class Player {
 
   public slashCooldown = 0;
   private parryTimer = 0;
+  private parryGuardTimer = 0;
   private sinceLastSlash = PARRY_REST_SECONDS;
   public slash: SlashArc = {
     active: false,
@@ -140,10 +141,16 @@ export class Player {
     this.perfectDodgeCooldown = 0;
     this.slash.active = false;
     this.parryTimer = 0;
+    this.parryGuardTimer = 0;
   }
 
   public get invulnerable(): boolean {
     return this.invulnTimer > 0 || this.dashGuardTimer > 0 || this.shieldTimer > 0;
+  }
+
+  /** Protected by the player's own move, not by the grace period after being hurt. */
+  public get guarding(): boolean {
+    return this.dashGuardTimer > 0 || this.shieldTimer > 0 || this.parryGuardTimer > 0;
   }
 
   /** True just after a deliberate slash; mashing or holding the button never opens the parry window. */
@@ -155,6 +162,7 @@ export class Player {
   public finishParry(guardSeconds: number): void {
     this.parryTimer = 0;
     this.invulnTimer = Math.max(this.invulnTimer, guardSeconds);
+    this.parryGuardTimer = guardSeconds;
   }
 
   /** A dash that any hero can make, even without the dash relic. */
@@ -216,6 +224,7 @@ export class Player {
     this.perfectDodgeCooldown = Math.max(0, this.perfectDodgeCooldown - dt);
     this.slashCooldown = Math.max(0, this.slashCooldown - dt);
     this.parryTimer = Math.max(0, this.parryTimer - dt);
+    this.parryGuardTimer = Math.max(0, this.parryGuardTimer - dt);
     this.sinceLastSlash += dt;
     this.pulseCooldown = Math.max(0, this.pulseCooldown - dt);
     this.pulseGlowTimer = Math.max(0, this.pulseGlowTimer - dt);

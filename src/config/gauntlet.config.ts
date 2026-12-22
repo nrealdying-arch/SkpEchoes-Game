@@ -54,11 +54,13 @@ export const GAUNTLET_SCORE = {
   perDodge: 18,
   perFinisher: 28,
   /** Seconds below this limit add to the score. */
-  timeLimitSeconds: 240,
-  perSecondLeft: 0.45,
+  timeLimitSeconds: 120,
+  perSecondLeft: 1.5,
 };
 /** Lowest score for each rank; anything below is a C. */
-export const GAUNTLET_RANK_SCORES = { S: 340, A: 220, B: 120 };
+export const GAUNTLET_RANK_SCORES = { S: 600, A: 350, B: 200 };
+/** A brisk run on Standard; the BLITZ limit grows with the modifier's boss HP. */
+export const GAUNTLET_PAR_SECONDS = 70;
 
 export const ANOMALY_NAME_PREFIX = 'ECHO ANOMALY';
 export const ANOMALY_FILTER = 'brightness(0.42) saturate(0.55) contrast(1.25)';

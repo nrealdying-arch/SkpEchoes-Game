@@ -96,37 +96,33 @@ export interface BadgeEvaluation {
   earned: boolean;
 }
 
-const BADGE_TARGETS = {
-  stage: { finishers: 3, seconds: 75 },
-  gauntlet: { finishers: 6, seconds: 210 },
-};
+export const STAGE_FINISHER_GOAL = 3;
+export const GAUNTLET_FINISHER_GOAL = 6;
 
 /** The badges of a cleared stage or gauntlet run. */
-export function evaluateBadges(
-  mode: keyof typeof BADGE_TARGETS,
-  result: {
-    /** Null where the arena has no hazards, which leaves that badge out. */
-    hazardHits: number | null;
-    finishers: number;
-    /** Time spent fighting bosses, without the walk to them. */
-    fightSeconds: number;
-  }
-): BadgeEvaluation[] {
-  const { hazardHits, finishers, fightSeconds } = result;
-  const target = BADGE_TARGETS[mode];
+export function evaluateBadges(result: {
+  /** Pulses that hit, never the ones dodged. Null where the arena has no hazards, which leaves that badge out. */
+  hazardHits: number | null;
+  finishers: number;
+  finisherGoal: number;
+  /** Time spent fighting bosses, without the walk to them. */
+  fightSeconds: number;
+  secondsLimit: number;
+}): BadgeEvaluation[] {
+  const { hazardHits, finishers, finisherGoal, fightSeconds, secondsLimit } = result;
   const badges: BadgeEvaluation[] = [
     {
       id: 'finisher_master',
       label: 'FINISHER',
-      detail: `Finishers ${finishers}, goal ${target.finishers}`,
-      earned: finishers >= target.finishers,
+      detail: `Finishers ${finishers}, goal ${finisherGoal}`,
+      earned: finishers >= finisherGoal,
     },
     {
       id: 'speed_clear',
       label: 'BLITZ',
       // Rounded up, so a time over the limit never reads as the limit itself
-      detail: `Fight ${Math.ceil(fightSeconds)}s, limit ${target.seconds}s`,
-      earned: fightSeconds <= target.seconds,
+      detail: `Fight ${Math.ceil(fightSeconds)}s, limit ${secondsLimit}s`,
+      earned: fightSeconds <= secondsLimit,
     },
   ];
   if (hazardHits !== null) {

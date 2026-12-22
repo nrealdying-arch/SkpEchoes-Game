@@ -53,10 +53,10 @@ export const CHARACTER_DEFS: Record<CharacterId, CharacterDef> = {
     name: 'Kularb Blade',
     title: 'Crimson Striker',
     skillName: 'Rose Crescent Wave',
-    skillDesc: '2x Slash DMG • Starts w/ Dash • Energy Wave',
+    skillDesc: '1.5x Slash DMG • Starts w/ Dash • Energy Wave',
     maxHp: 80,
     moveSpeed: 385,
-    slashDamage: 2,
+    slashDamage: 1.5,
     slashCooldown: 0.18,
     slashRange: 108,
     energyRegen: 7.5,
@@ -230,6 +230,8 @@ export interface Enemy {
   exposedTimer?: number;
   /** Boss stagger bar, 0 to MAX_STAGGER. */
   stagger?: number;
+  /** Seconds a boss still resists being staggered again. */
+  staggerResist?: number;
   /** Full length of the current boss wind-up, set when it starts. */
   windUpSeconds?: number;
   /** Where a boss's locked shot is aimed; set only while it winds that shot up. */

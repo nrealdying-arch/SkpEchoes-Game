@@ -2,7 +2,8 @@ import { GAUNTLET_MODIFIERS, type GauntletModifierId } from '../config/gauntlet.
 import { readPreference, savePreference } from '../preferences';
 import type { StageRank } from './stageStats';
 
-const STORAGE_KEY = 'skp_echoes_gauntlet_best_v1';
+/** v2: bosses have more HP, so earlier times can't be compared. */
+const STORAGE_KEY = 'skp_echoes_gauntlet_best_v2';
 const RANKS_BEST_FIRST: readonly StageRank[] = ['S', 'A', 'B', 'C'];
 
 /** Each best value stands alone, so they can come from different runs. */
