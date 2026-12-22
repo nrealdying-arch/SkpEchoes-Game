@@ -19,6 +19,8 @@ import {
   updateLockOn,
 } from './game/bossStateMachine';
 import { BEAM_RADIUS, CombatEffects } from './game/combatEffects';
+import { ComboChain } from './game/comboChain';
+import { countSwitches, createStageStats, getStageRank, type StageClearSummary } from './game/stageStats';
 import { InputState, Player } from './player';
 import { GameRenderer, VIEW_H, VIEW_W } from './renderer';
 import { MobileTouchControls } from './touchControls';
@@ -39,6 +41,7 @@ import {
   ZoneId,
 } from './types';
 import { ARCHETYPE_ORDER, hitTestBossHud, sliderLevelAt, type BossHudHit } from './ui/bossHudOverlay';
+import { hitTestStageClearCard, type StageClearAction } from './ui/stageClearCard';
 import { createWorld } from './world';
 
 function rectsOverlap(a: Rect, b: Rect): boolean {
@@ -51,6 +54,10 @@ const LOCK_ON_ORB_SPEED = 460;
 /** Boss shots leave a shorter grace period than touching an enemy. */
 const SHOT_INVULN_SECONDS = 0.55;
 const PERFECT_DODGE_FREEZE_SECONDS = 0.065;
+const CAMPAIGN_START = { x: 160, y: 620 };
+const STAGE_CLEAR_DELAY_SECONDS = 1.5;
+/** Keeps attack presses from the end of the fight from choosing a button on the stage clear card. */
+const STAGE_CLEAR_INPUT_LOCK_MS = 450;
 
 export class Game {
   private canvas: HTMLCanvasElement;
@@ -93,6 +100,10 @@ export class Game {
   private effects = new CombatEffects();
   private stance = new ArchetypeStance();
   private arena = new ArenaGimmick();
+  private combo = new ComboChain();
+  private stageStats = createStageStats();
+  private stageClear: StageClearSummary | null = null;
+  private stageClearShownAt = 0;
 
   // Camera & feel
   private camX = 0;
@@ -106,7 +117,8 @@ export class Game {
   private toast: FloatingToast | null = null;
   private nearbyPrompt: string | null = null;
   private bossDefeated = false;
-  private victoryTimer = 0;
+  /** Counts down from the boss's defeat to the stage clear card. */
+  private stageClearTimer = 0;
 
   // Input tracking
   private keys = new Set<string>();
@@ -173,18 +185,18 @@ export class Game {
     this.currentZoneId = 'zone1';
     this.player = new Player();
     this.player.applyCharacter(this.selectedCharacter);
-    this.player.resetAt(160, 620);
+    this.player.resetAt(CAMPAIGN_START.x, CAMPAIGN_START.y);
     this.player.respawnZone = 'zone1';
     this.player.respawnX = 420;
     this.player.respawnY = 620;
     this.playTime = 0;
     this.bossDefeated = false;
-    this.victoryTimer = 0;
+    this.stageClearTimer = 0;
+    this.stageClear = null;
     this.defeatedBosses.clear();
     this.audio.setBossMode(false);
     this.projectiles = [];
-    this.effects.clear();
-    this.arena.reset();
+    this.resetStageAttempt();
     this.stance.reset(CHARACTER_ARCHETYPE[this.selectedCharacter]);
     this.particles = [];
     this.pulseWaves = [];
@@ -358,6 +370,13 @@ export class Game {
         this.state = 'TITLE';
         return;
       }
+      if (this.state === 'STAGE_CLEAR' && this.stageClear) {
+        e.preventDefault();
+        const point = this.toViewPoint(e);
+        const action = hitTestStageClearCard(this.stageClear, point.x, point.y, VIEW_W, VIEW_H);
+        if (action) this.chooseStageClearAction(action);
+        return;
+      }
       if (this.state === 'PLAYING' && this.getActiveBoss()) {
         const point = this.toViewPoint(e);
         const hit = hitTestBossHud(point.x, point.y, VIEW_W);
@@ -481,6 +500,13 @@ export class Game {
       return;
     }
 
+    if (this.state === 'STAGE_CLEAR') {
+      if (code === 'Enter') this.chooseStageClearAction('next');
+      else if (code === 'KeyR') this.chooseStageClearAction('retry');
+      else if (code === 'Escape' && !this.stageClear?.isFinalStage) this.chooseStageClearAction('stay');
+      return;
+    }
+
     if (this.state === 'VICTORY') {
       if (code === 'Enter' || code === 'Space') {
         this.resetCampaign();
@@ -524,8 +550,7 @@ export class Game {
     this.currentZoneId = this.player.respawnZone;
     this.player.resetAt(this.player.respawnX, this.player.respawnY);
     this.projectiles = [];
-    this.effects.clear();
-    this.arena.reset();
+    this.resetStageAttempt();
     this.audio.setBossMode(false);
     ALL_ZONES.forEach((zid) => {
       this.enemiesByZone[zid] = this.world[zid].enemySpawns
@@ -539,14 +564,15 @@ export class Game {
   }
 
   private enterZone(target: ZoneId, spawnX: number, spawnY: number): void {
+    // Walking on before the card appears skips it, but never the ending
+    if (!this.bossDefeated) this.stageClearTimer = 0;
     this.currentZoneId = target;
     this.player.x = spawnX - this.player.w / 2;
     this.player.y = spawnY - this.player.h;
     this.player.vx = 0;
     this.player.vy = 0;
     this.projectiles = [];
-    this.effects.clear();
-    this.arena.reset();
+    this.resetStageAttempt();
     this.pulseWaves = [];
     this.zoneFade = 0.95;
     this.zoneBannerTimer = 3.2;
@@ -629,6 +655,8 @@ export class Game {
       effects: this.effects,
       stance: this.stance,
       arena: this.arena,
+      combo: this.combo,
+      stageClear: this.state === 'STAGE_CLEAR' ? this.stageClear : null,
       audio: this.audio,
       camX: this.camX,
       camY: this.camY,
@@ -687,15 +715,18 @@ export class Game {
 
   private updatePlaying(dt: number): void {
     // Counted in game time so pausing delays the ending instead of skipping it
-    if (this.victoryTimer > 0) {
-      this.victoryTimer -= dt;
-      if (this.victoryTimer <= 0) {
-        this.state = 'VICTORY';
+    if (this.stageClearTimer > 0) {
+      this.stageClearTimer -= dt;
+      if (this.stageClearTimer <= 0) {
+        this.state = 'STAGE_CLEAR';
+        this.stageClearShownAt = performance.now();
         return;
       }
     }
 
     this.playTime += dt;
+    this.stageStats.elapsedSeconds += dt;
+    this.combo.update(dt);
     this.stance.update(dt);
     this.zoneBannerTimer = Math.max(0, this.zoneBannerTimer - dt);
     this.zoneFade = Math.max(0, this.zoneFade - dt * 2.2);
@@ -778,6 +809,11 @@ export class Game {
       this.updateProjectiles(dt, zone, enemies);
       this.updateArena(dt);
     }
+    const activeBoss = this.getActiveBoss();
+    if (activeBoss) {
+      const core = this.renderer.getEnemyCore(activeBoss);
+      this.effects.followCore(core.x, core.y);
+    }
     this.effects.update(dt);
 
     for (let i = this.pulseWaves.length - 1; i >= 0; i--) {
@@ -835,6 +871,7 @@ export class Game {
         color: '#ff3b5c',
         fromPlayer: true,
         damage: 3,
+        archetype: this.stance.active,
         hitIds: new Set<string>(),
       });
       this.audio.playSlash();
@@ -895,6 +932,7 @@ export class Game {
         if (e.type === 'boss') {
           if (e.aiState === 'telegraph' || e.aiState === 'bell_cast') {
             staggerBoss(e);
+            this.stageStats.staggers++;
             e.hp = Math.max(1, e.hp - (2 + spiritPulseDmg));
             e.hurtFlash = 0.25;
             this.hitstopTimer = 0.085;
@@ -944,7 +982,7 @@ export class Game {
       if (rectsOverlap(hb, e)) {
         this.player.slash.hitIds.add(e.id);
         const stunBonus = e.aiState === 'stunned' ? 2 : 1;
-        const dmg = e.type === 'boss' ? this.damageBoss(e, baseDmg) : baseDmg * stunBonus;
+        const dmg = e.type === 'boss' ? this.damageBoss(e, baseDmg, this.stance.active) : baseDmg * stunBonus;
         if (e.type !== 'boss') e.hp -= dmg;
         e.hurtFlash = 0.16;
         this.player.energy = Math.min(this.player.maxEnergy, this.player.energy + 16);
@@ -1005,23 +1043,37 @@ export class Game {
 
   private selectArchetype(archetype: ArchetypeTag): void {
     const { reason } = this.stance.select(archetype);
-    if (reason === 'ok') this.audio.playArchetypeSwitch(archetype);
-    else if (reason === 'cooldown') this.audio.playArchetypeDenied();
+    if (reason === 'ok') {
+      this.audio.playArchetypeSwitch(archetype);
+      this.stageStats.switches[archetype]++;
+    } else if (reason === 'cooldown') this.audio.playArchetypeDenied();
   }
 
   /** Returns the damage dealt. Hits fill the stagger bar, or crit while the boss is staggered. */
-  private damageBoss(boss: Enemy, baseDamage: number): number {
+  private damageBoss(boss: Enemy, baseDamage: number, archetype: ArchetypeTag): number {
     const staggered = boss.aiState === 'stunned';
-    const bonus = getStaggeredDamage(boss, this.stance.active);
-    const damage = staggered ? baseDamage * bonus.multiplier : baseDamage;
+    const combo = this.combo.registerHit(archetype, staggered);
+    const { multiplier, isWeaknessMatch } = getStaggeredDamage(boss, archetype);
+    const totalMultiplier = (staggered ? multiplier : 1) * combo.damageMultiplier;
+    const damage = baseDamage * totalMultiplier;
     boss.hp -= damage;
+
+    const core = this.renderer.getEnemyCore(boss);
+    if (combo.isFinisher) {
+      this.stageStats.finishers++;
+      this.effects.spawnFinisherFlash(core.x, core.y, staggered ? 1.25 : 1);
+      this.audio.playArchetypeSwitch('heavy');
+    }
     if (staggered) {
-      const core = this.renderer.getEnemyCore(boss);
-      this.effects.crit(core.x, core.y, damage, this.stance.active, bonus);
+      this.effects.crit(core.x, core.y, damage, archetype, { multiplier: totalMultiplier, isWeaknessMatch });
     } else if (boss.activated) {
-      applyStagger(boss, STAGGER_PER_HIT * this.arena.getStaggerBonus(this.stance.active));
+      this.addStagger(boss, STAGGER_PER_HIT * this.arena.getStaggerBonus(archetype) + combo.bonusStagger);
     }
     return damage;
+  }
+
+  private addStagger(boss: Enemy, amount: number): void {
+    if (applyStagger(boss, amount)) this.stageStats.staggers++;
   }
 
   private onBossDefeated(boss: Enemy): void {
@@ -1034,16 +1086,69 @@ export class Game {
     this.player.hp = this.player.maxHp;
     this.player.energy = this.player.maxEnergy;
 
-    if (this.currentZoneId === ALL_ZONES[ALL_ZONES.length - 1]) {
-      this.bossDefeated = true;
-      this.victoryTimer = 1.5;
+    const stage = ALL_ZONES.indexOf(this.currentZoneId) + 1;
+    const isFinalStage = stage === ALL_ZONES.length;
+    if (isFinalStage) this.bossDefeated = true;
+    this.stageClearTimer = STAGE_CLEAR_DELAY_SECONDS;
+    this.stageClear = {
+      ...this.stageStats,
+      zoneId: this.currentZoneId,
+      stage,
+      isFinalStage,
+      zoneName: this.world[this.currentZoneId].name,
+      bossName: boss.bossName ?? 'Guardian',
+      totalSwitches: countSwitches(this.stageStats),
+      rank: getStageRank(this.stageStats),
+    };
+  }
+
+  private chooseStageClearAction(action: StageClearAction): void {
+    const summary = this.stageClear;
+    if (!summary || performance.now() - this.stageClearShownAt < STAGE_CLEAR_INPUT_LOCK_MS) return;
+    this.stageClear = null;
+    this.audio.playUI();
+
+    if (action === 'next' && summary.isFinalStage) {
+      this.state = 'VICTORY';
+      return;
+    }
+    this.state = 'PLAYING';
+    if (action === 'next') {
+      this.startStage(summary.stage + 1);
+    } else if (action === 'retry') {
+      this.retryStage(summary);
     } else {
       this.showToast(
-        `Boss Vanquished: ${boss.bossName ?? 'Guardian'}!`,
+        `Boss Vanquished: ${summary.bossName}!`,
         'The passage to the next stage is now unsealed. Your health & energy are fully restored!',
         5.5
       );
     }
+  }
+
+  private retryStage({ zoneId, stage }: StageClearSummary): void {
+    const spawns = this.world[zoneId].enemySpawns;
+    for (const s of spawns) this.defeatedBosses.delete(s.id);
+    this.enemiesByZone[zoneId] = spawns.map((s) => this.spawnEnemy(s));
+    this.bossDefeated = false;
+    this.player.hp = this.player.maxHp;
+    this.player.energy = this.player.maxEnergy;
+    this.startStage(stage);
+  }
+
+  /** Puts the player where the previous stage's portal leads. */
+  private startStage(stage: number): void {
+    const zoneId = ALL_ZONES[stage - 1];
+    const entrance = this.world[ALL_ZONES[stage - 2]]?.portals.find((p) => p.targetZone === zoneId);
+    this.enterZone(zoneId, entrance?.spawnX ?? CAMPAIGN_START.x, entrance?.spawnY ?? CAMPAIGN_START.y);
+  }
+
+  /** Forgets everything that belongs to one attempt at a stage. */
+  private resetStageAttempt(): void {
+    this.effects.clear();
+    this.arena.reset();
+    this.combo.reset();
+    this.stageStats = createStageStats();
   }
 
   private updateEnemies(dt: number, zone: ZoneData, enemies: Enemy[]): void {
@@ -1499,6 +1604,7 @@ export class Game {
     if (!this.arena.playerInside) return;
     const result = this.resolveShotHit(cx, cy, cx >= this.arena.centerX ? 1 : -1, HAZARD_DODGE_STAGGER);
     if (result === 'hit') return;
+    this.stageStats.hazardsDodged++;
     this.arena.showDodge(result === 'perfect');
     this.audio.playHazardDodged();
   }
@@ -1519,7 +1625,8 @@ export class Game {
 
     const boss = this.getActiveBoss();
     if (boss && this.player.tryPerfectDodge()) {
-      applyStagger(boss, dodgeStagger);
+      this.stageStats.perfectDodges++;
+      this.addStagger(boss, dodgeStagger);
       this.effects.perfectDodge(x, y, dodgeStagger);
       this.enemyFreezeTimer = PERFECT_DODGE_FREEZE_SECONDS;
       return 'perfect';
@@ -1550,7 +1657,7 @@ export class Game {
           if (e.aiState === 'dead' || pr.hitIds?.has(e.id)) continue;
           if (rectsOverlap(prRect, e)) {
             pr.hitIds?.add(e.id);
-            if (e.type === 'boss') this.damageBoss(e, pr.damage ?? 2);
+            if (e.type === 'boss') this.damageBoss(e, pr.damage ?? 2, pr.archetype ?? this.stance.active);
             else e.hp -= pr.damage ?? 2;
             e.hurtFlash = 0.2;
             this.audio.playHit(true);

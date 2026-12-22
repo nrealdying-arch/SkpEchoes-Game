@@ -1,4 +1,6 @@
-export type GameState = 'LOADING' | 'TITLE' | 'INTRO' | 'PLAYING' | 'PAUSED' | 'GAME_OVER' | 'VICTORY';
+import type { ArchetypeTag } from './config/monsters.config';
+
+export type GameState = 'LOADING' | 'TITLE' | 'INTRO' | 'PLAYING' | 'PAUSED' | 'GAME_OVER' | 'STAGE_CLEAR' | 'VICTORY';
 
 export type ZoneId = 'zone1' | 'zone2' | 'zone3' | 'zone4' | 'zone5' | 'zone6' | 'zone7' | 'zone8' | 'zone9';
 
@@ -239,6 +241,8 @@ export interface Projectile {
   gravity?: number;
   fromPlayer?: boolean;
   damage?: number;
+  /** The archetype the player had when firing it. */
+  archetype?: ArchetypeTag;
   hitIds?: Set<string>;
 }
 

@@ -5,6 +5,8 @@ import type { ArenaGimmick } from './game/arenaGimmick';
 import { drawArenaGimmick } from './game/arenaGimmickRenderer';
 import { getTelegraphCue, getTelegraphProgress, LOCK_ON_FREEZE_AT } from './game/bossStateMachine';
 import type { CombatEffects } from './game/combatEffects';
+import type { ComboChain } from './game/comboChain';
+import type { StageClearSummary } from './game/stageStats';
 import { EnemyModels } from './game/enemyModels';
 import type { DrawnModel } from './game/enemyModelRenderer';
 import { AtmosphericLighting, LightSource } from './lighting';
@@ -23,6 +25,7 @@ import {
   ZoneData,
 } from './types';
 import { renderBossHud } from './ui/bossHudOverlay';
+import { renderStageClearCard } from './ui/stageClearCard';
 
 export interface RenderContextData {
   state: GameState;
@@ -40,6 +43,8 @@ export interface RenderContextData {
   effects: CombatEffects;
   stance: ArchetypeStance;
   arena: ArenaGimmick;
+  combo: ComboChain;
+  stageClear: StageClearSummary | null;
   audio: SoundEngine;
   camX: number;
   camY: number;
@@ -174,6 +179,7 @@ export class GameRenderer {
 
     if (data.state === 'PAUSED') this.renderPauseOverlay(ctx, data.muted);
     else if (data.state === 'GAME_OVER') this.renderGameOverOverlay(ctx, data.time);
+    else if (data.stageClear) renderStageClearCard(ctx, data.stageClear, VIEW_W, VIEW_H);
     else if (data.state === 'VICTORY') this.renderVictoryOverlay(ctx, data);
 
     ctx.restore();
@@ -1526,7 +1532,7 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    renderBossHud(ctx, VIEW_W, VIEW_H, data.camX, data.camY, data.time, boss, data.effects, data.stance, data.audio, data.arena);
+    renderBossHud(ctx, VIEW_W, VIEW_H, data.camX, data.camY, data.time, boss, data.effects, data.stance, data.audio, data.arena, data.combo);
 
     ctx.restore();
   }

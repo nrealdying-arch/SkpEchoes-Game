@@ -5,6 +5,7 @@ import type { ArchetypeStance } from '../game/archetypeStance';
 import type { ArenaGimmick } from '../game/arenaGimmick';
 import { getStaggeredDamage } from '../game/bossStateMachine';
 import type { CombatEffects, CombatPopup } from '../game/combatEffects';
+import type { ComboChain } from '../game/comboChain';
 import type { Enemy } from '../types';
 
 const BAR_WIDTH = 440;
@@ -21,8 +22,10 @@ const SLIDER_H = 22;
 const RESET_W = 54;
 const SLIDER_W = (BAR_WIDTH - RESET_W - PILL_GAP * 2) / 2;
 const STATUS_Y = SLIDER_Y + SLIDER_H + 16;
-const ZONE_BADGE_Y = STATUS_Y + 8;
-const ZONE_BADGE_H = 22;
+/** The combo and arena rows end above the toast box. */
+const ROW_H = 18;
+const COMBO_Y = STATUS_Y + 5;
+const ZONE_BADGE_Y = COMBO_Y + ROW_H + 4;
 const SLIDERS: readonly { channel: AudioChannel; label: string; color: string }[] = [
   { channel: 'bgm', label: 'BGM', color: '#38bdf8' },
   { channel: 'sfx', label: 'SFX', color: '#facc15' },
@@ -88,7 +91,8 @@ export function renderBossHud(
   effects: CombatEffects,
   stance: ArchetypeStance,
   audio: SoundEngine,
-  arena: ArenaGimmick
+  arena: ArenaGimmick,
+  combo: ComboChain
 ): void {
   ctx.save();
   if (boss) {
@@ -96,6 +100,7 @@ export function renderBossHud(
     drawArchetypes(ctx, viewW, boss, stance);
     drawMuteButton(ctx, getMuteX(viewW), audio.muted);
     drawVolumeSliders(ctx, viewW, audio);
+    drawComboChain(ctx, viewW, combo);
     drawArenaBadges(ctx, viewW, stance, arena);
   }
   for (const popup of effects.popups) drawPopup(ctx, popup, camX, camY);
@@ -201,6 +206,42 @@ function drawArchetypes(ctx: CanvasRenderingContext2D, viewW: number, boss: Enem
   );
 }
 
+/** The next hit of the scan, mobility, heavy combo and the time left to land it. */
+function drawComboChain(ctx: CanvasRenderingContext2D, viewW: number, combo: ComboChain): void {
+  const left = getBarX(viewW);
+  const primed = combo.step === 'primed';
+  const seconds = `(${combo.remainingSeconds.toFixed(1)}s)`;
+  const count = combo.finisherCount > 0 ? `  x${combo.finisherCount}` : '';
+
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+  ctx.fillRect(left, COMBO_Y, BAR_WIDTH, ROW_H);
+  if (combo.step !== 'idle') {
+    ctx.fillStyle = primed ? 'rgba(249, 115, 22, 0.4)' : 'rgba(52, 211, 153, 0.34)';
+    ctx.fillRect(left, COMBO_Y, BAR_WIDTH * combo.remainingRatio, ROW_H);
+  }
+
+  let color = 'rgba(148, 163, 184, 0.35)';
+  let text = `CHAIN: SCAN → MOBILITY → HEAVY${count}`;
+  if (combo.showFinisher) {
+    color = '#facc15';
+    text = `FINISHER +${combo.finisherBonusPercent}%${count}`;
+  } else if (primed) {
+    color = '#fb923c';
+    text = `CHAIN: SCAN ✓ → MOBILITY ✓ → HEAVY ${seconds}`;
+  } else if (combo.step === 'exposed') {
+    color = '#34d399';
+    text = `CHAIN: SCAN ✓ → MOBILITY ${seconds}`;
+  }
+  ctx.strokeStyle = color;
+  ctx.lineWidth = combo.showFinisher ? 1.8 : 1;
+  ctx.strokeRect(left, COMBO_Y, BAR_WIDTH, ROW_H);
+
+  ctx.textAlign = 'left';
+  ctx.font = '700 11px system-ui, sans-serif';
+  ctx.fillStyle = combo.showFinisher ? '#fef08a' : '#e2e8f0';
+  ctx.fillText(text, left + 8, COMBO_Y + 13);
+}
+
 /** The arena zone with the player's current stagger bonus, and a banner after dodging its pulse. */
 function drawArenaBadges(ctx: CanvasRenderingContext2D, viewW: number, stance: ArchetypeStance, arena: ArenaGimmick): void {
   if (!arena.config) return;
@@ -225,20 +266,20 @@ function drawArenaBadges(ctx: CanvasRenderingContext2D, viewW: number, stance: A
     : boosted
       ? 'rgba(12, 50, 74, 0.82)'
       : 'rgba(15, 23, 42, 0.72)';
-  ctx.fillRect(left, ZONE_BADGE_Y, width, ZONE_BADGE_H);
+  ctx.fillRect(left, ZONE_BADGE_Y, width, ROW_H);
   ctx.lineWidth = boosted ? 1.6 : 1;
   ctx.strokeStyle = arena.playerInside ? '#34d399' : boosted ? '#38bdf8' : 'rgba(148, 163, 184, 0.4)';
-  ctx.strokeRect(left, ZONE_BADGE_Y, width, ZONE_BADGE_H);
+  ctx.strokeRect(left, ZONE_BADGE_Y, width, ROW_H);
   ctx.fillStyle = arena.playerInside ? '#a7f3d0' : boosted ? '#bae6fd' : '#cbd5e1';
-  ctx.fillText(text, left + 9, ZONE_BADGE_Y + 15);
+  ctx.fillText(text, left + 9, ZONE_BADGE_Y + 13);
 
   if (banner) {
     const x = left + BAR_WIDTH - bannerW;
     ctx.globalAlpha = Math.min(1, banner.timer * 1.6);
     ctx.fillStyle = '#facc15';
-    ctx.fillRect(x, ZONE_BADGE_Y, bannerW, ZONE_BADGE_H);
+    ctx.fillRect(x, ZONE_BADGE_Y, bannerW, ROW_H);
     ctx.fillStyle = '#0f172a';
-    ctx.fillText(bannerText, x + 10, ZONE_BADGE_Y + 15);
+    ctx.fillText(bannerText, x + 10, ZONE_BADGE_Y + 13);
   }
   ctx.restore();
 }
