@@ -1,4 +1,7 @@
 import { GameAssets } from './assets';
+import { getTelegraphCue } from './game/bossStateMachine';
+import { EnemyModels } from './game/enemyModels';
+import type { Point } from './game/enemyModelRenderer';
 import { AtmosphericLighting, LightSource } from './lighting';
 import { Player } from './player';
 import {
@@ -70,6 +73,9 @@ const INTRO_SLIDES = [
 
 export class GameRenderer {
   private lighting: AtmosphericLighting;
+  private enemyModels = new EnemyModels();
+  /** Weak points of the enemies drawn as 3D models this frame, by enemy id. */
+  private enemyCores = new Map<string, Point>();
 
   constructor() {
     this.lighting = new AtmosphericLighting(VIEW_W, VIEW_H);
@@ -94,6 +100,8 @@ export class GameRenderer {
       ctx.restore();
       return;
     }
+
+    this.enemyModels.setStage(data.zone);
 
     if (data.state === 'INTRO') {
       this.renderIntro(ctx, assets, data.introSlide, data.introTimer, data.time);
@@ -120,7 +128,7 @@ export class GameRenderer {
     this.renderPortals(ctx, data.zone, data.time);
 
     // Entities
-    this.renderEnemies(ctx, assets, data.enemies, data.time);
+    this.renderEnemies(ctx, assets, data.enemies, data.time, cx);
     this.renderPlayer(ctx, assets, data.player, data.time);
     this.renderProjectiles(ctx, data.projectiles);
     this.renderPulseWaves(ctx, data.pulseWaves);
@@ -906,9 +914,11 @@ export class GameRenderer {
     }
   }
 
-  private renderEnemies(ctx: CanvasRenderingContext2D, assets: GameAssets, enemies: Enemy[], time: number): void {
+  private renderEnemies(ctx: CanvasRenderingContext2D, assets: GameAssets, enemies: Enemy[], time: number, viewX: number): void {
+    this.enemyCores.clear();
     for (const e of enemies) {
       if (e.aiState === 'dead') continue;
+      const onScreen = e.x + e.w > viewX - 260 && e.x < viewX + VIEW_W + 260;
 
       ctx.save();
       if (e.hurtFlash > 0) {
@@ -917,7 +927,11 @@ export class GameRenderer {
         ctx.filter = 'brightness(1.35) hue-rotate(-30deg)';
       }
 
-      if (e.type === 'husk') {
+      const core = onScreen ? this.enemyModels.draw(ctx, e, time) : null;
+      if (core) {
+        this.enemyCores.set(e.id, core);
+        ctx.restore();
+      } else if (e.type === 'husk') {
         const img = assets.images.husk;
         const scale = 0.66;
         const dw = img.width * scale;
@@ -933,11 +947,6 @@ export class GameRenderer {
         ctx.rotate(lean);
         ctx.drawImage(img, -dw / 2, -dh + 6, dw, dh);
         ctx.restore();
-
-        // Readable telegraph crimson-violet flare
-        if (e.aiState === 'telegraph') {
-          this.drawTelegraphWarning(ctx, e.x + e.w / 2, e.y - 14, time, '#ff4d8d');
-        }
       } else if (e.type === 'wraith') {
         const img = assets.images.wraith;
         const meta = assets.manifest.wraith;
@@ -953,10 +962,6 @@ export class GameRenderer {
         ctx.scale(e.facing, 1);
         ctx.drawImage(img, frame * meta.cellW, 0, meta.cellW, meta.cellH, -dw / 2, -dh / 2, dw, dh);
         ctx.restore();
-
-        if (e.aiState === 'telegraph') {
-          this.drawTelegraphWarning(ctx, e.x + e.w / 2, e.y - 16, time, '#b97aff');
-        }
       } else if (e.type === 'boss') {
         const customImg = e.bossSpriteKey ? assets.images[e.bossSpriteKey] : undefined;
         if (customImg) {
@@ -991,25 +996,28 @@ export class GameRenderer {
           ctx.drawImage(img, frame * meta.cellW, 0, meta.cellW, meta.cellH, -dw / 2, -dh + 8, dw, dh);
           ctx.restore();
         }
+      }
 
-        if (e.aiState === 'telegraph' || e.aiState === 'bell_cast') {
-          this.drawTelegraphWarning(ctx, e.x + e.w / 2, e.y - 24, time, e.aiState === 'bell_cast' ? '#67d8e8' : '#e87fa8');
+      const cue = getTelegraphCue(e);
+      if (cue) {
+        this.drawTelegraphWarning(ctx, e.x + e.w / 2, e.y - cue.offsetY, time, cue.color);
+        if (cue.coreVulnerable) {
           // Golden hint ring showing boss is vulnerable to Light Pulse!
           ctx.save();
           ctx.strokeStyle = `rgba(245, 195, 104, ${0.4 + 0.4 * Math.sin(time * 16)})`;
           ctx.lineWidth = 2.5;
           ctx.beginPath();
-          ctx.arc(e.x + e.w / 2, e.y + e.h * 0.45, 78 + Math.sin(time * 12) * 8, 0, Math.PI * 2);
+          ctx.arc(core?.x ?? e.x + e.w / 2, core?.y ?? e.y + e.h * 0.45, 78 + Math.sin(time * 12) * 8, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
-        } else if (e.aiState === 'stunned') {
-          ctx.save();
-          ctx.textAlign = 'center';
-          ctx.fillStyle = '#f5c368';
-          ctx.font = '600 15px Cinzel, serif';
-          ctx.fillText('STAGGERED!', e.x + e.w / 2, e.y - 12);
-          ctx.restore();
         }
+      } else if (e.type === 'boss' && e.aiState === 'stunned') {
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#f5c368';
+        ctx.font = '600 15px Cinzel, serif';
+        ctx.fillText('STAGGERED!', e.x + e.w / 2, e.y - 12);
+        ctx.restore();
       }
 
       // Stunned orbiting stars & non-boss enemy health pips
@@ -1212,10 +1220,11 @@ export class GameRenderer {
     // Enemy & Boss atmospheric glows
     for (const e of data.enemies) {
       if (e.aiState === 'dead') continue;
+      const core = this.enemyCores.get(e.id);
       if (e.type === 'boss') {
         lights.push({
-          x: e.x + e.w / 2,
-          y: e.y + e.h * 0.4,
+          x: core?.x ?? e.x + e.w / 2,
+          y: core?.y ?? e.y + e.h * 0.4,
           radius: e.aiState === 'telegraph' ? 250 : 180,
           intensity: 0.78,
           color: e.aiState === 'stunned' ? '245, 195, 104' : '192, 92, 224',
@@ -1223,8 +1232,8 @@ export class GameRenderer {
         });
       } else {
         lights.push({
-          x: e.x + e.w / 2,
-          y: e.y + e.h * 0.35,
+          x: core?.x ?? e.x + e.w / 2,
+          y: core?.y ?? e.y + e.h * 0.35,
           radius: e.aiState === 'telegraph' ? 120 : 80,
           intensity: 0.55,
           color: e.type === 'husk' ? '235, 76, 134' : '152, 116, 245',
