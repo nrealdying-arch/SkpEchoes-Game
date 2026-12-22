@@ -1,5 +1,20 @@
 import { GameAssets } from './assets';
-import { getTelegraphCue } from './game/bossStateMachine';
+import type { SoundEngine } from './audio';
+import type { StageMobSpawnSpec } from './config/monsters.config';
+import type { ArchetypeStance } from './game/archetypeStance';
+import type { ArenaGimmick } from './game/arenaGimmick';
+import { drawArenaGimmick } from './game/arenaGimmickRenderer';
+import { getTelegraphCue, getTelegraphProgress, isBeamBoss, LOCK_ON_FREEZE_AT } from './game/bossStateMachine';
+import type { CombatEffects } from './game/combatEffects';
+import type { ComboChain } from './game/comboChain';
+import { ECHO_ART_ORDER, type EchoArtsSnapshot } from './game/echoArts';
+import type { EchoRipples } from './game/echoRipples';
+import { drawEliteEffects } from './game/eliteMobs';
+import type { ResonanceGauge } from './game/resonanceGauge';
+import { PARRY_WINDOW_SECONDS } from './config/bosses.config';
+import type { EchoBuffs } from './game/echoBuffs';
+import type { WaveMobManager } from './game/waveMobManager';
+import type { StageClearSummary } from './game/stageStats';
 import { EnemyModels } from './game/enemyModels';
 import type { DrawnModel } from './game/enemyModelRenderer';
 import { AtmosphericLighting, LightSource } from './lighting';
@@ -17,6 +32,9 @@ import {
   PulseWave,
   ZoneData,
 } from './types';
+import { ARCHETYPE_ACCENT, ECHO_ART_KEY, getBossHudBottom, renderBossHud } from './ui/bossHudOverlay';
+import { renderEchoBuffPanel } from './ui/echoBuffPanel';
+import { renderStageClearCard } from './ui/stageClearCard';
 
 export interface RenderContextData {
   state: GameState;
@@ -31,6 +49,21 @@ export interface RenderContextData {
   projectiles: Projectile[];
   particles: Particle[];
   pulseWaves: PulseWave[];
+  effects: CombatEffects;
+  ripples: EchoRipples;
+  echoArts: EchoArtsSnapshot;
+  resonance: ResonanceGauge;
+  /** True while the on-screen buttons are in use. */
+  touch: boolean;
+  stance: ArchetypeStance;
+  arena: ArenaGimmick;
+  combo: ComboChain;
+  buffs: EchoBuffs;
+  waveMobs: WaveMobManager;
+  /** True on phone-sized screens. */
+  compact: boolean;
+  stageClear: StageClearSummary | null;
+  audio: SoundEngine;
   camX: number;
   camY: number;
   shakeX: number;
@@ -51,6 +84,7 @@ export interface RenderContextData {
 
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
+const HP_PER_VESSEL = 20;
 
 const INTRO_SLIDES = [
   {
@@ -126,11 +160,14 @@ export class GameRenderer {
     this.renderRelics(ctx, assets, data.zone, data.time);
     this.renderGlyphs(ctx, data.zone, data.time);
     this.renderPortals(ctx, data.zone, data.time);
+    drawArenaGimmick(ctx, data.arena, data.zone.groundY, data.time);
 
     // Entities
     this.renderEnemies(ctx, assets, data.enemies, data.time, cx);
     this.renderPlayer(ctx, assets, data.player, data.time);
     this.renderProjectiles(ctx, data.projectiles);
+    data.ripples.draw(ctx);
+    data.effects.draw(ctx);
     this.renderPulseWaves(ctx, data.pulseWaves);
     this.renderParticles(ctx, data.particles);
 
@@ -160,8 +197,9 @@ export class GameRenderer {
       ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     }
 
-    if (data.state === 'PAUSED') this.renderPauseOverlay(ctx, data.muted);
+    if (data.state === 'PAUSED') this.renderPauseOverlay(ctx, data);
     else if (data.state === 'GAME_OVER') this.renderGameOverOverlay(ctx, data.time);
+    else if (data.stageClear) renderStageClearCard(ctx, data.stageClear, VIEW_W, VIEW_H);
     else if (data.state === 'VICTORY') this.renderVictoryOverlay(ctx, data);
 
     ctx.restore();
@@ -367,10 +405,10 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  private renderControlsCard(ctx: CanvasRenderingContext2D): void {
+  private renderControlsCard(ctx: CanvasRenderingContext2D, centerX = VIEW_W / 2): void {
     const cw = 540;
-    const ch = 310;
-    const x = VIEW_W / 2 - cw / 2;
+    const ch = 348;
+    const x = centerX - cw / 2;
     const y = VIEW_H / 2 - ch / 2 + 25;
     ctx.fillStyle = 'rgba(8, 11, 24, 0.92)';
     this.roundRect(ctx, x, y, cw, ch, 14);
@@ -382,7 +420,7 @@ export class GameRenderer {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#f5c368';
     ctx.font = '600 22px Cinzel, serif';
-    ctx.fillText('CONTROLS', VIEW_W / 2, y + 38);
+    ctx.fillText('CONTROLS', centerX, y + 38);
 
     const rows: Array<[string, string]> = [
       ['A / D  or  ← / →', 'Move Spirit'],
@@ -390,6 +428,8 @@ export class GameRenderer {
       ['J  or  Z  or  Left Click', 'Spirit Slash (Directional + Air Pogo)'],
       ['K  or  X  or  Right Click', 'Light Pulse (Stun, Reveal Glyphs & Seals)'],
       ['L  or  Shift  or  C', 'Lantern-Dash (Unlock in Zone II)'],
+      ['U / I / O  (Q: current)', 'Echo Arts: Ping, Slip, Slam'],
+      ['Slash as the ring closes', 'Parry Boss Swings & Beams, Deflect Shots'],
       ['E', 'Rest at Shrine / Enter Passage'],
       ['Esc  or  P', 'Pause Game'],
     ];
@@ -914,17 +954,75 @@ export class GameRenderer {
     }
   }
 
+  /** Weak point in world pixels: the model's Socket_Core, or the sprite's chest. */
+  public getEnemyCore(e: Enemy): { x: number; y: number } {
+    const model = this.drawnModels.get(e.id);
+    return model ? { x: model.coreX, y: model.coreY } : { x: e.x + e.w / 2, y: e.y + e.h * 0.45 };
+  }
+
+  /** Core marker whose ring grows as the wind-up nears its end, plus the aim line of a locked shot. */
+  private drawBossCore(ctx: CanvasRenderingContext2D, boss: Enemy, time: number): void {
+    const core = this.getEnemyCore(boss);
+    const progress = getTelegraphProgress(boss);
+    ctx.save();
+
+    if (boss.lockOn) {
+      ctx.globalAlpha = 0.85;
+      ctx.strokeStyle = progress >= LOCK_ON_FREEZE_AT ? '#ff2a55' : '#fbbf24';
+      ctx.lineWidth = progress >= LOCK_ON_FREEZE_AT ? 3 : 2;
+      ctx.beginPath();
+      ctx.moveTo(core.x, core.y);
+      ctx.lineTo(boss.lockOn.x, boss.lockOn.y);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(boss.lockOn.x, boss.lockOn.y, 16, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.arc(core.x, core.y, 8 * (1 + Math.sin(time * 10) * 0.14), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.85;
+    ctx.strokeStyle = progress > 0 ? '#fb7185' : '#38bdf8';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(core.x, core.y, 19 * (1 + progress * 0.85), 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Strike now to parry: a swing, or a beam aimed at the player
+    const parryable = boss.aiState === 'telegraph' || (boss.lockOn && isBeamBoss(boss));
+    if (parryable && boss.stateTimer <= PARRY_WINDOW_SECONDS) {
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = '#ecfeff';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.arc(core.x, core.y, 46 + 60 * (boss.stateTimer / PARRY_WINDOW_SECONDS), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   private renderEnemies(ctx: CanvasRenderingContext2D, assets: GameAssets, enemies: Enemy[], time: number, viewX: number): void {
     this.drawnModels.clear();
     for (const e of enemies) {
       if (e.aiState === 'dead') continue;
       const onScreen = e.x + e.w > viewX - 260 && e.x < viewX + VIEW_W + 260;
+      if (e.wave) this.drawWaveMobMarker(ctx, e, e.wave);
+      if (e.wave?.elite) {
+        const boss = enemies.find((other) => other.type === 'boss' && other.activated && other.aiState !== 'dead');
+        const target = boss ? { enemy: boss, core: this.getEnemyCore(boss) } : null;
+        drawEliteEffects(ctx, e, e.wave.elite, ARCHETYPE_ACCENT[e.wave.counterArchetype], target, time);
+      }
 
       ctx.save();
       if (e.hurtFlash > 0) {
         ctx.filter = 'brightness(2.6) contrast(1.2)';
       } else if (e.aiState === 'stunned') {
         ctx.filter = 'brightness(1.35) hue-rotate(-30deg)';
+      } else if (e.wave) {
+        ctx.filter = e.wave.tint;
       }
 
       const model = onScreen ? this.enemyModels.draw(ctx, e, time) : null;
@@ -933,7 +1031,7 @@ export class GameRenderer {
         ctx.restore();
       } else if (e.type === 'husk') {
         const img = assets.images.husk;
-        const scale = 0.66;
+        const scale = 0.66 * (e.wave?.elite?.scale ?? 1);
         const dw = img.width * scale;
         const dh = img.height * scale;
         const bob = e.aiState === 'patrol' ? Math.abs(Math.sin(e.animTimer * 6)) * 5 : 0;
@@ -950,7 +1048,7 @@ export class GameRenderer {
       } else if (e.type === 'wraith') {
         const img = assets.images.wraith;
         const meta = assets.manifest.wraith;
-        const scale = 0.66;
+        const scale = 0.66 * (e.wave?.elite?.scale ?? 1);
         const dw = meta.cellW * scale;
         const dh = meta.cellH * scale;
         let frame = Math.floor(e.animTimer * 4) % 2;
@@ -998,8 +1096,21 @@ export class GameRenderer {
         }
       }
 
+      if (e.type === 'boss' && e.activated) this.drawBossCore(ctx, e, time);
+
       const labelY = model ? Math.min(model.top, e.y) : e.y;
       const cue = getTelegraphCue(e);
+      if (e.wave && !cue) {
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.font = '700 12px system-ui, sans-serif';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(8, 10, 20, 0.85)';
+        ctx.strokeText(e.wave.variantName, e.x + e.w / 2, labelY - 20);
+        ctx.fillStyle = ARCHETYPE_ACCENT[e.wave.counterArchetype];
+        ctx.fillText(e.wave.variantName, e.x + e.w / 2, labelY - 20);
+        ctx.restore();
+      }
       if (cue) {
         this.drawTelegraphWarning(ctx, e.x + e.w / 2, labelY - cue.offsetY, time, cue.color);
         if (cue.coreVulnerable) {
@@ -1008,7 +1119,8 @@ export class GameRenderer {
           ctx.strokeStyle = `rgba(245, 195, 104, ${0.4 + 0.4 * Math.sin(time * 16)})`;
           ctx.lineWidth = 2.5;
           ctx.beginPath();
-          ctx.arc(model?.coreX ?? e.x + e.w / 2, model?.coreY ?? e.y + e.h * 0.45, 78 + Math.sin(time * 12) * 8, 0, Math.PI * 2);
+          const core = this.getEnemyCore(e);
+          ctx.arc(core.x, core.y, 78 + Math.sin(time * 12) * 8, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
         }
@@ -1043,6 +1155,30 @@ export class GameRenderer {
         ctx.fillRect(bx + 1, by + 1, (bw - 2) * (e.hp / e.maxHp), 3);
       }
     }
+  }
+
+  /** A ring in the colour of the archetype that hurts this mob most. */
+  private drawWaveMobMarker(ctx: CanvasRenderingContext2D, mob: Enemy, wave: StageMobSpawnSpec): void {
+    const x = mob.x + mob.w / 2;
+    const y = mob.y + mob.h + 2;
+    ctx.save();
+    ctx.strokeStyle = ctx.fillStyle = ARCHETYPE_ACCENT[wave.counterArchetype];
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 40, 10, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 0.22;
+    ctx.fill();
+    if (mob.exposedTimer) {
+      // Exposed: heavy hits hurt it more
+      ctx.globalAlpha = 0.95;
+      ctx.strokeStyle = '#fde047';
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.ellipse(x, y, 50, 14, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   private drawTelegraphWarning(ctx: CanvasRenderingContext2D, x: number, y: number, time: number, color: string): void {
@@ -1315,11 +1451,13 @@ export class GameRenderer {
       ctx.stroke();
     }
 
-    // Sculpted Health Vessels (5 SKP Pink-to-Sky-Blue spirit crystals)
-    for (let i = 0; i < p.maxHp; i++) {
+    // Sculpted Health Vessels (SKP Pink-to-Sky-Blue spirit crystals, 20 HP each)
+    const vessels = Math.ceil(p.maxHp / HP_PER_VESSEL);
+    for (let i = 0; i < vessels; i++) {
       const vx = baseX + 86 + i * 32;
       const vy = baseY + 18;
-      const filled = i < p.hp;
+      const fill = Math.min(1, Math.max(0, p.hp / HP_PER_VESSEL - i));
+      const filled = fill > 0;
       ctx.save();
       ctx.translate(vx, vy);
       ctx.beginPath();
@@ -1327,24 +1465,30 @@ export class GameRenderer {
       ctx.bezierCurveTo(11, -6, 11, 8, 0, 14);
       ctx.bezierCurveTo(-11, 8, -11, -6, 0, -12);
       ctx.closePath();
+      ctx.fillStyle = 'rgba(12, 16, 30, 0.74)';
+      ctx.fill();
       if (filled) {
+        ctx.save();
+        ctx.clip();
         const hg = ctx.createLinearGradient(-8, -12, 8, 14);
         hg.addColorStop(0, '#72eeff');
         hg.addColorStop(0.5, '#ff7bc4');
         hg.addColorStop(1, '#b83c82');
         ctx.fillStyle = hg;
+        ctx.fillRect(-12, 14 - 26 * fill, 24, 26 * fill);
+        ctx.restore();
         ctx.shadowColor = 'rgba(255, 114, 192, 0.7)';
         ctx.shadowBlur = 10;
-      } else {
-        ctx.fillStyle = 'rgba(12, 16, 30, 0.74)';
       }
-      ctx.fill();
-      ctx.shadowBlur = 0;
       ctx.strokeStyle = filled ? '#f5c368' : 'rgba(150, 162, 192, 0.42)';
       ctx.lineWidth = 1.5;
       ctx.stroke();
       ctx.restore();
     }
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#fdf0d0';
+    ctx.font = '700 14px system-ui, sans-serif';
+    ctx.fillText(String(Math.ceil(p.hp)), baseX + 72 + vessels * 32, baseY + 24);
 
     // Pink-Blue Lantern Energy Bar + Lantern Icon underneath vessels
     const eFrac = p.energy / p.maxEnergy;
@@ -1388,11 +1532,22 @@ export class GameRenderer {
       ctx.fillText('[L/SHIFT] DASH', barX + 165, barY + 25);
     }
 
+    const boss = data.enemies.find((e) => e.type === 'boss' && e.activated && e.aiState !== 'dead');
+    // The boss HUD and the touch buttons have their own cooldown display
+    if (!boss && !data.touch) {
+      ECHO_ART_ORDER.forEach((tag, i) => {
+        const { shortLabel, isReady, remainingSec } = data.echoArts.slots[tag];
+        ctx.fillStyle = isReady ? ARCHETYPE_ACCENT[tag] : 'rgba(180,190,210,0.45)';
+        ctx.fillText(`[${ECHO_ART_KEY[tag]}] ${isReady ? shortLabel : `${remainingSec.toFixed(1)}s`}`, barX + i * 74, barY + 43);
+      });
+    }
+
     // Top-right Memory Echoes & Zone name indicator (offset neatly left of mobile utility buttons)
     ctx.textAlign = 'right';
     ctx.fillStyle = 'rgba(232, 236, 248, 0.88)';
     ctx.font = '600 14px Cinzel, serif';
-    ctx.fillText(data.zone.name.toUpperCase(), VIEW_W - 118, 36);
+    // Long zone names would run into the boss HUD
+    if (!boss) ctx.fillText(data.zone.name.toUpperCase(), VIEW_W - 118, 36);
 
     ctx.fillStyle = '#67d8e8';
     ctx.font = '15px "Cormorant Garamond", serif';
@@ -1451,7 +1606,8 @@ export class GameRenderer {
       const tw = 640;
       const th = 92;
       const tx = VIEW_W / 2 - tw / 2;
-      const ty = 192;
+      // Below the boss HUD while it shows
+      const ty = boss ? getBossHudBottom(data) + 4 : 192;
       ctx.fillStyle = 'rgba(7, 10, 22, 0.88)';
       this.roundRect(ctx, tx, ty, tw, th, 10);
       ctx.fill();
@@ -1469,47 +1625,27 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // Boss Health Bar when Warden of Silence is active!
-    const boss = data.enemies.find((e) => e.type === 'boss' && e.activated && e.aiState !== 'dead');
-    if (boss) {
-      const bw = 540;
-      const bx = VIEW_W / 2 - bw / 2;
-      const by = VIEW_H - 54;
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#f6e8d2';
-      ctx.font = '600 16px Cinzel, serif';
-      ctx.fillText((boss.bossName ?? 'THE WARDEN OF SILENCE').toUpperCase(), VIEW_W / 2, by - 10);
-
-      ctx.fillStyle = 'rgba(10, 8, 22, 0.85)';
-      this.roundRect(ctx, bx, by, bw, 14, 7);
-      ctx.fill();
-
-      const frac = Math.max(0, boss.hp / boss.maxHp);
-      const bg = ctx.createLinearGradient(bx, by, bx + bw, by);
-      bg.addColorStop(0, '#8d2d6b');
-      bg.addColorStop(0.55, '#e85d96');
-      bg.addColorStop(1, '#f5c368');
-      ctx.fillStyle = bg;
-      this.roundRect(ctx, bx + 2, by + 2, (bw - 4) * frac, 10, 5);
-      ctx.fill();
-
-      ctx.strokeStyle = 'rgba(245, 195, 104, 0.72)';
-      ctx.lineWidth = 1.5;
-      this.roundRect(ctx, bx, by, bw, 14, 7);
-      ctx.stroke();
-    }
+    renderBossHud(ctx, VIEW_W, VIEW_H, boss, data);
 
     ctx.restore();
   }
 
-  private renderPauseOverlay(ctx: CanvasRenderingContext2D, muted: boolean): void {
+  private renderPauseOverlay(ctx: CanvasRenderingContext2D, { muted, buffs, compact }: RenderContextData): void {
     ctx.fillStyle = 'rgba(5, 7, 16, 0.72)';
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-    this.renderControlsCard(ctx);
+    if (buffs.entries.length > 0) {
+      // The panel needs a phone's whole width, and the card lists keyboard keys
+      if (!compact) this.renderControlsCard(ctx, 320);
+      renderEchoBuffPanel(ctx, buffs, compact);
+    } else {
+      this.renderControlsCard(ctx);
+    }
     ctx.textAlign = 'center';
     ctx.fillStyle = '#fdf3dc';
     ctx.font = '700 40px Cinzel, serif';
     ctx.fillText('PAUSED', VIEW_W / 2, 168);
+    // The touch buttons for these cover the hint on phones
+    if (compact) return;
     ctx.fillStyle = '#f5c368';
     ctx.font = '18px Cinzel, serif';
     ctx.fillText(

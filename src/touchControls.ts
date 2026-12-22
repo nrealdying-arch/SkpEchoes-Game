@@ -1,4 +1,8 @@
+import type { ArchetypeTag } from './config/monsters.config';
+import type { EchoArtsSnapshot } from './game/echoArts';
 import { GameState } from './types';
+
+const SLASH_REPEAT_MS = 240;
 
 export type TouchAction = 'left' | 'right' | 'down' | 'jump' | 'slash' | 'pulse' | 'dash' | 'interact';
 
@@ -20,6 +24,8 @@ export interface TouchCallbacks {
   onRestart: () => void;
   onAudioToggle: () => void;
   onUserInteract: () => void;
+  onSelectArchetype: (archetype: ArchetypeTag) => void;
+  onEchoArt: (archetype: ArchetypeTag) => void;
 }
 
 export class MobileTouchControls {
@@ -37,6 +43,10 @@ export class MobileTouchControls {
   private pointerToAction = new Map<number, TouchAction>();
   private held = new Set<TouchAction>();
   private justPressed = new Set<TouchAction>();
+  private lastSlashAt = 0;
+  private archetypeCluster: HTMLElement | null;
+  private archetypeButtons: HTMLButtonElement[];
+  private artButtons: HTMLButtonElement[];
 
   public enabled: boolean;
   private userManuallyToggled = false;
@@ -53,6 +63,10 @@ export class MobileTouchControls {
     this.btnInteract = document.getElementById('btn-interact') as HTMLButtonElement | null;
     this.btnPulse = document.getElementById('btn-pulse') as HTMLButtonElement | null;
     this.btnDash = document.getElementById('btn-dash') as HTMLButtonElement | null;
+
+    this.archetypeCluster = document.getElementById('archetype-cluster');
+    this.archetypeButtons = [...document.querySelectorAll<HTMLButtonElement>('.arch-btn[data-archetype]')];
+    this.artButtons = [...document.querySelectorAll<HTMLButtonElement>('.vbtn-art[data-art]')];
 
     // Auto-detect mobile/tablet touch capability
     const isTouchDevice =
@@ -133,6 +147,29 @@ export class MobileTouchControls {
       btn.addEventListener('pointercancel', release);
       btn.addEventListener('lostpointercapture', release);
     });
+
+    for (const btn of this.archetypeButtons) {
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.callbacks.onUserInteract();
+        this.callbacks.onSelectArchetype(btn.dataset.archetype as ArchetypeTag);
+      });
+    }
+
+    for (const btn of this.artButtons) {
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.callbacks.onUserInteract();
+        btn.classList.add('pressed');
+        this.callbacks.onEchoArt(btn.dataset.art as ArchetypeTag);
+      });
+      const release = () => btn.classList.remove('pressed');
+      btn.addEventListener('pointerup', release);
+      btn.addEventListener('pointercancel', release);
+      btn.addEventListener('pointerleave', release);
+    }
 
     // Global safety cleanup if window loses focus
     window.addEventListener('blur', () => this.releaseAll());
@@ -217,6 +254,7 @@ export class MobileTouchControls {
     this.held.clear();
     this.justPressed.clear();
     this.buttonsByAction.forEach((btn) => btn.classList.remove('pressed'));
+    for (const btn of this.artButtons) btn.classList.remove('pressed');
   }
 
   private syncToggleVisual(): void {
@@ -224,6 +262,11 @@ export class MobileTouchControls {
   }
 
   public readInput(): TouchInputSnapshot {
+    // Holding SLASH keeps attacking
+    const now = performance.now();
+    if (this.held.has('slash') && now - this.lastSlashAt >= SLASH_REPEAT_MS) this.justPressed.add('slash');
+    if (this.justPressed.has('slash')) this.lastSlashAt = now;
+
     const snap: TouchInputSnapshot = {
       left: this.held.has('left'),
       right: this.held.has('right'),
@@ -246,6 +289,9 @@ export class MobileTouchControls {
     hasDash: boolean;
     dashReady: boolean;
     muted: boolean;
+    /** The player's archetype during a boss fight, otherwise null. */
+    archetype: ArchetypeTag | null;
+    echoArts: EchoArtsSnapshot;
   }): void {
     const showGameplayTouch = params.state === 'PLAYING' && this.enabled;
     this.container?.classList.toggle('hidden', !showGameplayTouch);
@@ -266,10 +312,30 @@ export class MobileTouchControls {
     }
 
     if (showGameplayTouch) {
+      this.archetypeCluster?.classList.toggle('hidden', !params.archetype);
+      for (const btn of this.archetypeButtons) {
+        const active = btn.dataset.archetype === params.archetype;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      }
+      for (const btn of this.artButtons) this.syncArtButton(btn, params.echoArts);
       this.btnInteract?.classList.toggle('hidden', !params.hasInteract);
       this.btnPulse?.classList.toggle('dimmed', !params.canPulse);
       this.btnDash?.classList.toggle('locked', !params.hasDash);
       this.btnDash?.classList.toggle('dimmed', params.hasDash && !params.dashReady);
     }
+  }
+
+  /** The button fills back up as its cooldown runs, with the seconds left in place of the name. */
+  private syncArtButton(btn: HTMLButtonElement, arts: EchoArtsSnapshot): void {
+    const slot = arts.slots[btn.dataset.art as ArchetypeTag];
+    const label = slot.isReady ? slot.shortLabel : String(Math.ceil(slot.remainingSec));
+    const state = `${label}|${Math.round(slot.readyRatio * 40)}|${arts.boosted}`;
+    if (btn.dataset.state === state) return;
+    btn.dataset.state = state;
+    btn.firstElementChild!.textContent = label;
+    btn.style.setProperty('--ready', `${Math.round(slot.readyRatio * 100)}%`);
+    btn.classList.toggle('cooling', !slot.isReady);
+    btn.classList.toggle('boosted', arts.boosted);
   }
 }

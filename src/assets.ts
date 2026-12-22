@@ -67,16 +67,22 @@ export async function loadAllAssets(onProgress?: (ratio: number) => void): Promi
     ['hud_skp_lantern', `${base}assets/sprites/hud_skp_lantern.png`],
   ];
 
-  // Optional custom art for Stages 4-6 & Bosses 2-6 (gracefully falls back if not yet added)
+  // Optional custom art for Stages 4-9 & Bosses 2-9 (gracefully falls back if not yet added)
   const optionalEntries: Array<[string, string, string]> = [
     ['bg_zone4', `${base}assets/art/bg_zone4.jpg`, 'bg_zone2'],
     ['bg_zone5', `${base}assets/art/bg_zone5.jpg`, 'bg_zone1'],
     ['bg_zone6', `${base}assets/art/bg_zone6.jpg`, 'bg_zone3'],
+    ['bg_zone7', `${base}assets/art/bg_zone7.jpg`, 'bg_zone2'],
+    ['bg_zone8', `${base}assets/art/bg_zone8.jpg`, 'bg_zone4'],
+    ['bg_zone9', `${base}assets/art/bg_zone9.jpg`, 'bg_zone1'],
     ['boss_2', `${base}assets/sprites/boss_2.png`, ''],
     ['boss_3', `${base}assets/sprites/boss_3.png`, ''],
     ['boss_4', `${base}assets/sprites/boss_4.png`, ''],
     ['boss_5', `${base}assets/sprites/boss_5.png`, ''],
     ['boss_6', `${base}assets/sprites/boss_6.png`, ''],
+    ['boss_7', `${base}assets/sprites/boss_7.png`, ''],
+    ['boss_8', `${base}assets/sprites/boss_8.png`, ''],
+    ['boss_9', `${base}assets/sprites/boss_9.png`, ''],
   ];
 
   const images: Record<string, HTMLImageElement> = {};

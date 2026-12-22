@@ -1,25 +1,62 @@
 // Procedural Web Audio API soundscape & indie game SFX synthesizer
 
+import type { ArchetypeTag } from './config/monsters.config';
+import { readPreference, savePreference } from './preferences';
+
+const SOUND_PREF_STORAGE_KEY = 'skp_echoes_hud_sound_enabled';
+const VOLUME_PREF_STORAGE_KEY = 'skp_echoes_audio_volumes_v1';
+
+export type AudioChannel = 'bgm' | 'sfx';
+export type AudioVolumes = Record<AudioChannel, number>;
+
+/** At these levels the mix sounds as it did before volumes could be changed. */
+const DEFAULT_VOLUMES: AudioVolumes = { bgm: 0.65, sfx: 0.85 };
+
+const ARCHETYPE_TONE: Record<ArchetypeTag, readonly [number, number]> = {
+  heavy: [165, 220],
+  mobility: [440, 660],
+  scan: [523.25, 783.99],
+};
+
+function loadVolumes(): AudioVolumes {
+  const saved = readPreference(VOLUME_PREF_STORAGE_KEY) as Partial<AudioVolumes> | null;
+  return {
+    bgm: clampVolume(saved?.bgm ?? DEFAULT_VOLUMES.bgm),
+    sfx: clampVolume(saved?.sfx ?? DEFAULT_VOLUMES.sfx),
+  };
+}
+
+function clampVolume(level: number): number {
+  return Number.isFinite(level) ? Math.round(Math.max(0, Math.min(1, level)) * 100) / 100 : 0.8;
+}
+
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private ambientGain: GainNode | null = null;
+  private channelGains: Record<AudioChannel, GainNode> | null = null;
   private ambientRunning = false;
   private ambientTimer: number | null = null;
   private bossMode = false;
-  public muted = false;
+  private lastDenyTime = -10;
+  public muted = readPreference(SOUND_PREF_STORAGE_KEY) === false;
+  private volumes = loadVolumes();
 
   public unlock(): void {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       this.ctx = new AudioCtx();
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = 0.5;
+      this.masterGain.gain.value = this.muted ? 0 : 0.5;
       this.masterGain.connect(this.ctx.destination);
+      this.channelGains = { bgm: this.ctx.createGain(), sfx: this.ctx.createGain() };
+      this.channelGains.bgm.connect(this.masterGain);
+      this.channelGains.sfx.connect(this.masterGain);
+      this.applyVolumes();
 
       this.ambientGain = this.ctx.createGain();
       this.ambientGain.gain.value = 0.22;
-      this.ambientGain.connect(this.masterGain);
+      this.ambientGain.connect(this.channelGains.bgm);
     }
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume();
@@ -31,10 +68,81 @@ export class SoundEngine {
 
   public toggleMute(): boolean {
     this.muted = !this.muted;
+    savePreference(SOUND_PREF_STORAGE_KEY, !this.muted);
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.5, this.ctx.currentTime, 0.05);
     }
     return this.muted;
+  }
+
+  public getVolume(channel: AudioChannel): number {
+    return this.volumes[channel];
+  }
+
+  public setVolume(channel: AudioChannel, level: number): void {
+    this.volumes[channel] = clampVolume(level);
+    this.applyVolumes();
+    savePreference(VOLUME_PREF_STORAGE_KEY, this.volumes);
+  }
+
+  public resetVolumes(): void {
+    this.setVolume('bgm', DEFAULT_VOLUMES.bgm);
+    this.setVolume('sfx', DEFAULT_VOLUMES.sfx);
+  }
+
+  private applyVolumes(): void {
+    if (!this.ctx || !this.channelGains) return;
+    for (const channel of ['bgm', 'sfx'] as const) {
+      const gain = this.volumes[channel] / DEFAULT_VOLUMES[channel];
+      this.channelGains[channel].gain.setTargetAtTime(gain, this.ctx.currentTime, 0.015);
+    }
+  }
+
+  public playArchetypeSwitch(archetype: ArchetypeTag): void {
+    const [from, to] = ARCHETYPE_TONE[archetype];
+    this.playSweep(archetype === 'heavy' ? 'triangle' : 'sine', from, to, 0.085, 0.18, 0.13);
+  }
+
+  public playArchetypeDenied(): void {
+    const now = this.ctx?.currentTime ?? 0;
+    if (now - this.lastDenyTime < 0.12) return;
+    this.lastDenyTime = now;
+    this.playSweep('sawtooth', 210, 135, 0.09, 0.11, 0.11);
+  }
+
+  public playHazardDodged(): void {
+    this.playSweep('triangle', 660, 990, 0.075, 0.17, 0.12);
+    this.playSweep('sine', 1174.66, 1174.66, 0.01, 0.13, 0.115, 0.065);
+  }
+
+  public playParry(): void {
+    this.playSweep('triangle', 1480, 2217, 0.05, 0.2, 0.18);
+    this.playSweep('square', 520, 260, 0.06, 0.08, 0.09);
+  }
+
+  private playSweep(
+    type: OscillatorType,
+    from: number,
+    to: number,
+    sweep: number,
+    peak: number,
+    length: number,
+    delay = 0
+  ): void {
+    if (!this.ctx || !this.channelGains || this.muted) return;
+    const now = this.ctx.currentTime + delay;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(from, now);
+    osc.frequency.exponentialRampToValueAtTime(to, now + sweep);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(peak, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + length);
+    osc.connect(gain);
+    gain.connect(this.channelGains.sfx);
+    osc.start(now);
+    osc.stop(now + length + 0.01);
   }
 
   public setBossMode(active: boolean): void {
@@ -97,7 +205,7 @@ export class SoundEngine {
   }
 
   private playNoiseBurst(duration: number, filterFreq: number, q: number, volume: number, type: BiquadFilterType = 'bandpass'): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+    if (!this.ctx || !this.channelGains || this.muted) return;
     const t = this.ctx.currentTime;
     const bufferSize = Math.floor(this.ctx.sampleRate * duration);
     const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
@@ -118,12 +226,12 @@ export class SoundEngine {
 
     src.connect(filter);
     filter.connect(g);
-    g.connect(this.masterGain);
+    g.connect(this.channelGains.sfx);
     src.start(t);
   }
 
   public playJump(): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+    if (!this.ctx || !this.channelGains || this.muted) return;
     const t = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
@@ -133,7 +241,7 @@ export class SoundEngine {
     g.gain.setValueAtTime(0.14, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
     osc.connect(g);
-    g.connect(this.masterGain);
+    g.connect(this.channelGains.sfx);
     osc.start(t);
     osc.stop(t + 0.15);
   }
@@ -147,7 +255,7 @@ export class SoundEngine {
   }
 
   public playSlash(): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+    if (!this.ctx || !this.channelGains || this.muted) return;
     this.playNoiseBurst(0.14, 1750, 1.6, 0.25, 'bandpass');
     const t = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
@@ -158,13 +266,13 @@ export class SoundEngine {
     g.gain.setValueAtTime(0.14, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
     osc.connect(g);
-    g.connect(this.masterGain);
+    g.connect(this.channelGains.sfx);
     osc.start(t);
     osc.stop(t + 0.13);
   }
 
   public playHit(heavy = false): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+    if (!this.ctx || !this.channelGains || this.muted) return;
     this.playNoiseBurst(heavy ? 0.16 : 0.09, heavy ? 520 : 980, 1.2, heavy ? 0.34 : 0.22, 'lowpass');
     const t = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
@@ -175,13 +283,13 @@ export class SoundEngine {
     g.gain.setValueAtTime(heavy ? 0.25 : 0.16, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + (heavy ? 0.19 : 0.11));
     osc.connect(g);
-    g.connect(this.masterGain);
+    g.connect(this.channelGains.sfx);
     osc.start(t);
     osc.stop(t + 0.2);
   }
 
   public playPulse(): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+    if (!this.ctx || !this.channelGains || this.muted) return;
     const t = this.ctx.currentTime;
     for (const [freq, vol] of [[392, 0.18], [587.33, 0.14], [783.99, 0.11], [1174.66, 0.07]]) {
       const osc = this.ctx.createOscillator();
@@ -193,7 +301,7 @@ export class SoundEngine {
       g.gain.exponentialRampToValueAtTime(vol, t + 0.025);
       g.gain.exponentialRampToValueAtTime(0.0005, t + 0.72);
       osc.connect(g);
-      g.connect(this.masterGain);
+      g.connect(this.channelGains.sfx);
       osc.start(t);
       osc.stop(t + 0.75);
     }
@@ -201,7 +309,7 @@ export class SoundEngine {
   }
 
   public playDash(): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+    if (!this.ctx || !this.channelGains || this.muted) return;
     this.playNoiseBurst(0.18, 2200, 2.2, 0.24, 'bandpass');
     const t = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
@@ -212,13 +320,13 @@ export class SoundEngine {
     g.gain.setValueAtTime(0.15, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
     osc.connect(g);
-    g.connect(this.masterGain);
+    g.connect(this.channelGains.sfx);
     osc.start(t);
     osc.stop(t + 0.17);
   }
 
   public playHurt(): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+    if (!this.ctx || !this.channelGains || this.muted) return;
     const t = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
@@ -228,17 +336,17 @@ export class SoundEngine {
     g.gain.setValueAtTime(0.28, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
     osc.connect(g);
-    g.connect(this.masterGain);
+    g.connect(this.channelGains.sfx);
     osc.start(t);
     osc.stop(t + 0.26);
     this.playNoiseBurst(0.15, 420, 1.0, 0.22, 'lowpass');
   }
 
   public playShrine(): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+    if (!this.ctx || !this.channelGains || this.muted) return;
     const notes = [440, 554.37, 659.25, 880, 1108.73];
     notes.forEach((f, i) => {
-      if (!this.ctx || !this.masterGain) return;
+      if (!this.ctx || !this.channelGains) return;
       const t = this.ctx.currentTime + i * 0.08;
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();
@@ -248,14 +356,14 @@ export class SoundEngine {
       g.gain.exponentialRampToValueAtTime(0.14, t + 0.03);
       g.gain.exponentialRampToValueAtTime(0.0005, t + 0.9);
       osc.connect(g);
-      g.connect(this.masterGain);
+      g.connect(this.channelGains.sfx);
       osc.start(t);
       osc.stop(t + 0.95);
     });
   }
 
   public playTelegraph(): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+    if (!this.ctx || !this.channelGains || this.muted) return;
     const t = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
@@ -265,13 +373,13 @@ export class SoundEngine {
     g.gain.setValueAtTime(0.11, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
     osc.connect(g);
-    g.connect(this.masterGain);
+    g.connect(this.channelGains.sfx);
     osc.start(t);
     osc.stop(t + 0.22);
   }
 
   public playBossSlam(): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+    if (!this.ctx || !this.channelGains || this.muted) return;
     const t = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
@@ -281,14 +389,14 @@ export class SoundEngine {
     g.gain.setValueAtTime(0.42, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
     osc.connect(g);
-    g.connect(this.masterGain);
+    g.connect(this.channelGains.sfx);
     osc.start(t);
     osc.stop(t + 0.46);
     this.playNoiseBurst(0.32, 300, 0.9, 0.32, 'lowpass');
   }
 
   public playUI(): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+    if (!this.ctx || !this.channelGains || this.muted) return;
     const t = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
@@ -298,7 +406,7 @@ export class SoundEngine {
     g.gain.setValueAtTime(0.12, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
     osc.connect(g);
-    g.connect(this.masterGain);
+    g.connect(this.channelGains.sfx);
     osc.start(t);
     osc.stop(t + 0.2);
   }
