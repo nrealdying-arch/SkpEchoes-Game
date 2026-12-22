@@ -32,6 +32,7 @@ import { BEAM_RADIUS, CombatEffects } from './game/combatEffects';
 import { ComboChain } from './game/comboChain';
 import { EchoBuffs } from './game/echoBuffs';
 import { countSwitches, createStageStats, getStageRank, type StageClearSummary } from './game/stageStats';
+import { GATE_WIDTH, getArenaEntranceX, StagePacingController } from './game/stagePacing';
 import { WaveMobManager } from './game/waveMobManager';
 import { InputState, Player } from './player';
 import { GameRenderer, VIEW_H, VIEW_W } from './renderer';
@@ -56,6 +57,11 @@ import { ARCHETYPE_ORDER, hitTestBossHud, sliderLevelAt, type BossHudHit } from 
 import { hitTestEchoBuffPanel, type EchoBuffHit } from './ui/echoBuffPanel';
 import { hitTestStageClearCard, type StageClearAction } from './ui/stageClearCard';
 import { createWorld } from './world';
+
+/** A boss behind its gate can't be hurt yet. */
+function isAsleep(e: Enemy): boolean {
+  return e.type === 'boss' && !e.activated;
+}
 
 function rectsOverlap(a: Rect, b: Rect): boolean {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -122,6 +128,7 @@ export class Game {
   private arena = new ArenaGimmick(this.buffs);
   private combo = new ComboChain(this.buffs);
   private waveMobs = new WaveMobManager();
+  private pacing = new StagePacingController();
   /** The same limits as the compact touch controls in styles.css. */
   private smallScreen = matchMedia('(max-width: 760px), (max-height: 460px)');
   private stageStats = createStageStats();
@@ -417,10 +424,12 @@ export class Game {
         if (action) this.chooseStageClearAction(action);
         return;
       }
-      if (this.state === 'PLAYING' && this.getActiveBoss()) {
+      const bossActive = Boolean(this.getActiveBoss());
+      if (this.state === 'PLAYING' && this.canSwitchArchetype) {
         const point = this.toViewPoint(e);
         const hit = hitTestBossHud(point.x, point.y, VIEW_W, this.buffs, this.smallScreen.matches);
-        if (hit) {
+        // At the gate only the archetype pills are on screen
+        if (hit && (bossActive || hit.kind === 'archetype')) {
           e.preventDefault();
           this.pressBossHud(hit, e.pointerId, point.x);
           return;
@@ -531,7 +540,7 @@ export class Game {
         this.audio.playUI();
       }
       const slot = ['Digit1', 'Digit2', 'Digit3'].indexOf(code);
-      if (slot >= 0 && this.getActiveBoss()) this.selectArchetype(ARCHETYPE_ORDER[slot]);
+      if (slot >= 0 && this.canSwitchArchetype) this.selectArchetype(ARCHETYPE_ORDER[slot]);
       return;
     }
 
@@ -600,10 +609,12 @@ export class Game {
 
   private respawnAtShrine(): void {
     this.audio.playShrine();
+    const gateWasOpen = !this.pacing.isGateClosed && this.player.respawnZone === this.currentZoneId;
     this.currentZoneId = this.player.respawnZone;
     this.player.resetAt(this.player.respawnX, this.player.respawnY);
     this.projectiles = [];
     this.resetStageAttempt();
+    if (gateWasOpen) this.pacing.skipGate();
     this.audio.setBossMode(false);
     ALL_ZONES.forEach((zid) => {
       this.enemiesByZone[zid] = this.world[zid].enemySpawns
@@ -711,6 +722,7 @@ export class Game {
       combo: this.combo,
       buffs: this.buffs,
       waveMobs: this.waveMobs,
+      pacing: this.pacing,
       compact: this.smallScreen.matches,
       stageClear: this.state === 'STAGE_CLEAR' ? this.stageClear : null,
       audio: this.audio,
@@ -739,7 +751,7 @@ export class Game {
       hasDash: this.player.hasDash,
       dashReady: this.player.dashCooldown <= 0,
       muted: this.audio.muted,
-      archetype: this.getActiveBoss() ? this.stance.active : null,
+      archetype: this.canSwitchArchetype ? this.stance.active : null,
     });
 
     requestAnimationFrame(this.loop);
@@ -809,11 +821,14 @@ export class Game {
       }
     }
 
-    // Lock left boss arena wall once any stage boss activates
-    const boss = enemies.find((e) => e.type === 'boss' && e.activated && e.aiState !== 'dead');
-    if (boss) {
-      const lockX = Math.max(100, boss.patrolMinX - 55);
-      effectivePlatforms.push({ x: lockX, y: 0, w: 32, h: zone.height, kind: 'stone' });
+    // Lock left boss arena wall for the gate fight and once any stage boss activates
+    const boss = enemies.find((e) => e.type === 'boss' && e.aiState !== 'dead');
+    if (boss && (boss.activated || this.pacing.phase === 'gate')) {
+      effectivePlatforms.push({ x: getArenaEntranceX(boss), y: 0, w: 32, h: zone.height, kind: 'stone' });
+    }
+    this.updatePacing(dt, enemies);
+    if (this.pacing.isGateClosed) {
+      effectivePlatforms.push({ x: this.pacing.gateX, y: 0, w: GATE_WIDTH, h: zone.height, kind: 'stone' });
     }
 
     this.player.update(dt, input, effectivePlatforms, zone.width, {
@@ -983,7 +998,7 @@ export class Game {
     // 4. Stun shadow enemies & stagger Boss wind-ups (+ Spirit Radiant Nova deals 2 DMG!)
     const spiritPulseDmg = this.player.characterId === 'spirit' ? 2 : 0;
     for (const e of enemies) {
-      if (e.aiState === 'dead') continue;
+      if (e.aiState === 'dead' || isAsleep(e)) continue;
       const dist = Math.hypot(e.x + e.w / 2 - origin.x, e.y + e.h / 2 - origin.y);
       if (dist <= pulseRadius + 30) {
         if (e.type === 'boss') {
@@ -1037,7 +1052,7 @@ export class Game {
     let landed = false;
     let isFinisher = false;
     for (const e of enemies) {
-      if (e.aiState === 'dead' || this.player.slash.hitIds.has(e.id)) continue;
+      if (e.aiState === 'dead' || isAsleep(e) || this.player.slash.hitIds.has(e.id)) continue;
       if (rectsOverlap(hb, e)) {
         this.player.slash.hitIds.add(e.id);
         const stunBonus = e.aiState === 'stunned' ? 2 : 1;
@@ -1113,6 +1128,11 @@ export class Game {
     return this.enemiesByZone[this.currentZoneId].find((e) => e.type === 'boss' && e.activated && e.aiState !== 'dead');
   }
 
+  /** Archetypes matter against bosses and the mobs at their gate. */
+  private get canSwitchArchetype(): boolean {
+    return this.pacing.phase === 'gate' || Boolean(this.getActiveBoss());
+  }
+
   private selectArchetype(archetype: ArchetypeTag): void {
     const { reason } = this.stance.select(archetype);
     if (reason === 'ok') {
@@ -1130,10 +1150,11 @@ export class Game {
 
   private defeatMob(mob: Enemy): void {
     mob.aiState = 'dead';
-    if (!mob.wave) return;
-    this.waveMobs.defeated++;
+    this.pacing.recordMobDefeated();
     const boss = this.getActiveBoss();
-    if (boss) this.addStagger(boss, WAVE_DEFEAT_STAGGER);
+    if (!mob.wave || !boss) return;
+    this.waveMobs.defeated++;
+    this.addStagger(boss, WAVE_DEFEAT_STAGGER);
   }
 
   /** Once per swing or shot, an attack that landed also hurts the wave mobs around it. */
@@ -1282,16 +1303,41 @@ export class Game {
     this.arena.reset();
     this.combo.reset();
     this.waveMobs.reset();
+    this.pacing.reset((ALL_ZONES.indexOf(this.currentZoneId) + 1) as StageId);
     this.stageStats = createStageStats();
   }
 
   private updateWaveMobs(dt: number, enemies: Enemy[]): void {
     const spawn = this.waveMobs.update(dt, this.getActiveBoss(), this.player.cx);
     if (!spawn) return;
+    this.waveMobs.add(this.summonMob(spawn, enemies));
+  }
+
+  private summonMob(spawn: EnemySpawn, enemies: Enemy[]): Enemy {
     const mob = this.spawnEnemy(spawn);
     enemies.push(mob);
-    this.waveMobs.add(mob);
     this.spawnSparks(mob.x + mob.w / 2, mob.y + mob.h / 2, 22, '#c46bff', 240, true);
+    return mob;
+  }
+
+  private updatePacing(dt: number, enemies: Enemy[]): void {
+    const boss = enemies.find((e) => e.type === 'boss' && e.aiState !== 'dead');
+    const healRatio = this.pacing.update(dt, boss, this.player.cx);
+    if (healRatio > 0) this.openGate(healRatio);
+    const spawn = boss && this.pacing.takeSpawn(boss, this.player.cx);
+    if (spawn) this.pacing.addMob(this.summonMob(spawn, enemies));
+  }
+
+  private openGate(healRatio: number): void {
+    const { hp, maxHp } = this.player;
+    this.player.hp = Math.min(maxHp, hp + Math.round(maxHp * healRatio));
+    this.pacing.lastHealAmount = Math.round(this.player.hp - hp);
+    for (const mob of this.pacing.dismissMobs()) {
+      this.spawnSparks(mob.x + mob.w / 2, mob.y + mob.h / 2, 16, '#a9c4e8', 200, true);
+    }
+    this.audio.playShrine();
+    this.addShake(0.35);
+    this.spawnSparks(this.pacing.gateX, this.player.cy, 34, '#67d8e8', 300, true);
   }
 
   /** Wave mobs come to the player instead of guarding a patch of floor. */
@@ -1300,7 +1346,8 @@ export class Game {
   }
 
   private canStartAttack(mob: Enemy): boolean {
-    return mob.attackCooldown <= 0 && (!mob.wave || this.waveMobs.canStartAttack);
+    if (mob.attackCooldown > 0) return false;
+    return !mob.wave || (this.getActiveBoss() ? this.waveMobs : this.pacing).canStartAttack;
   }
 
   private updateEnemies(dt: number, zone: ZoneData, enemies: Enemy[]): void {
@@ -1444,7 +1491,7 @@ export class Game {
   private updateBossAI(dt: number, zone: ZoneData, b: Enemy, dx: number, dist: number): void {
     const triggerX = b.triggerX ?? 1520;
     if (!b.activated) {
-      if (this.player.cx > triggerX) {
+      if (this.pacing.bossCanWake && this.player.cx > triggerX) {
         b.activated = true;
         this.audio.setBossMode(true);
         this.audio.playBossSlam();
@@ -1814,7 +1861,7 @@ export class Game {
       if (pr.fromPlayer) {
         // Player projectile (e.g. Kularb Blade's Rose Crescent Wave) pierces enemies!
         for (const e of enemies) {
-          if (e.aiState === 'dead' || pr.hitIds?.has(e.id)) continue;
+          if (e.aiState === 'dead' || isAsleep(e) || pr.hitIds?.has(e.id)) continue;
           if (rectsOverlap(prRect, e)) {
             pr.hitIds?.add(e.id);
             const damage = pr.damage ?? 2;
