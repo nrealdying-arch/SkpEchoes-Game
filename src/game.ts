@@ -36,16 +36,18 @@ import {
   getEnemyAction,
   getStaggeredDamage,
   isBeamBoss,
-  staggerBoss,
+  getStaggerResistance,
+  pulseStagger,
   updateLockOn,
+  updateStaggerResist,
 } from './game/bossStateMachine';
-import { evaluateBadges, getBoonCards } from './game/boonAndBadges';
+import { evaluateBadges, getBoonCards, STAGE_FINISHER_GOAL } from './game/boonAndBadges';
 import { BEAM_RADIUS, CombatEffects } from './game/combatEffects';
 import { ComboChain } from './game/comboChain';
 import { EchoBuffs, type EchoBuffEntry } from './game/echoBuffs';
 import { GauntletRecords } from './game/gauntletRecords';
 import { GauntletRun, type GauntletOptions, type GauntletSummary } from './game/echoGauntlet';
-import { countSwitches, createStageStats, getStageRank, type StageClearSummary } from './game/stageStats';
+import { countSwitches, createStageStats, getStageParSeconds, getStageRank, type StageClearSummary } from './game/stageStats';
 import { GATE_WIDTH, getArenaEntranceX, StagePacingController } from './game/stagePacing';
 import { WaveMobManager } from './game/waveMobManager';
 import { InputState, Player } from './player';
@@ -80,6 +82,7 @@ import { hitTestEchoBuffPanel, type EchoBuffHit } from './ui/echoBuffPanel';
 import { hitTestGauntletResult, type GauntletResultAction } from './ui/gauntletResultCard';
 import { hitTestGauntletSetup, hitTestGauntletTitleButton, type GauntletSetupHit } from './ui/gauntletSetupScreen';
 import { hitTestStageClearCard, type StageClearAction } from './ui/stageClearCard';
+import { toCardPoint } from './ui/cardScale';
 import { createWorld } from './world';
 
 /** A boss behind its gate can't be hurt yet. */
@@ -264,6 +267,7 @@ export class Game {
     this.reducedEffects = reduced;
     this.effectsBudget = reduced ? REDUCED_EFFECTS : FULL_EFFECTS;
     this.effects.maxPopups = this.effectsBudget.maxPopups;
+    this.ripples.maxRipples = this.effectsBudget.maxRipples;
     this.renderer.setReducedEffects(reduced);
   }
 
@@ -414,7 +418,8 @@ export class Game {
 
   private bindInputs(): void {
     window.addEventListener('keydown', (e) => {
-      if (isTyping(e)) return;
+      // Browser shortcuts such as Ctrl+R are not for the game either
+      if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey) return;
       const code = e.code;
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) {
         e.preventDefault();
@@ -494,7 +499,7 @@ export class Game {
       }
       if (this.state === 'GAUNTLET_RESULT') {
         e.preventDefault();
-        const point = this.toViewPoint(e);
+        const point = toCardPoint(this.toViewPoint(e), this.smallScreen.matches);
         const action = hitTestGauntletResult(point.x, point.y, VIEW_W, VIEW_H);
         if (action) this.chooseGauntletResultAction(action);
         return;
@@ -527,7 +532,7 @@ export class Game {
       }
       if (this.state === 'STAGE_CLEAR' && this.stageClear) {
         e.preventDefault();
-        const point = this.toViewPoint(e);
+        const point = toCardPoint(this.toViewPoint(e), this.smallScreen.matches);
         const action = hitTestStageClearCard(this.stageClear, point.x, point.y, VIEW_W, VIEW_H);
         if (action) this.chooseStageClearAction(action);
         return;
@@ -1011,7 +1016,7 @@ export class Game {
     });
 
     this.resonance.update(dt);
-    this.echoArts.update(dt, this.resonance.cooldownScale);
+    this.echoArts.update(dt, this.resonance.cooldownScale, 1 - this.buffs.modifiers.skillCooldownReduction);
     if (this.queuedArt) this.useEchoArt(this.queuedArt, enemies);
     this.queuedArt = null;
 
@@ -1114,7 +1119,7 @@ export class Game {
         maxLife: 1.35,
         color: '#ff3b5c',
         fromPlayer: true,
-        damage: 3,
+        damage: 2.5,
         archetype: this.stance.active,
         hitIds: new Set<string>(),
       });
@@ -1175,7 +1180,7 @@ export class Game {
       if (dist <= pulseRadius + 30) {
         if (e.type === 'boss') {
           if (e.aiState === 'telegraph' || e.aiState === 'bell_cast') {
-            staggerBoss(e);
+            pulseStagger(e);
             this.stageStats.staggers++;
             e.hp = Math.max(1, e.hp - (2 + spiritPulseDmg));
             e.hurtFlash = 0.25;
@@ -1376,7 +1381,8 @@ export class Game {
     const staggered = boss.aiState === 'stunned';
     const combo = this.combo.registerHit(archetype, staggered);
     const { multiplier, isWeaknessMatch } = getStaggeredDamage(boss, archetype);
-    const totalMultiplier = (staggered ? multiplier : 1) * combo.damageMultiplier;
+    // Added, not multiplied, so a buffed finisher on a staggered boss doesn't end the fight
+    const totalMultiplier = combo.damageMultiplier + (staggered ? multiplier - 1 : 0);
     const damage = baseDamage * totalMultiplier * getEliteAura(this.enemiesByZone[this.currentZoneId], boss).damage;
     boss.hp -= damage;
 
@@ -1403,7 +1409,8 @@ export class Game {
   /** Returns how much was added; elites near the boss hold some of it back, and gauntlet modifiers add to it. */
   private addStagger(boss: Enemy, amount: number): number {
     if (boss.aiState === 'stunned') return 0;
-    const added = amount * getEliteAura(this.enemiesByZone[this.currentZoneId], boss).stagger * this.staggerGain;
+    const aura = getEliteAura(this.enemiesByZone[this.currentZoneId], boss).stagger;
+    const added = amount * aura * this.staggerGain * getStaggerResistance(boss);
     if (applyStagger(boss, added)) this.stageStats.staggers++;
     return Math.round(added);
   }
@@ -1536,11 +1543,13 @@ export class Game {
       bossName: boss.bossName ?? 'Guardian',
       totalSwitches: countSwitches(this.stageStats),
       waveMobsDefeated: this.waveMobs.defeated,
-      rank: getStageRank(this.stageStats),
-      badges: evaluateBadges('stage', {
+      rank: getStageRank(this.stageStats, stage as StageId),
+      badges: evaluateBadges({
         hazardHits: STAGE_ARENA_GIMMICKS[stage as StageId] ? this.stageStats.hazardHitsTaken : null,
         finishers: this.stageStats.finishers,
+        finisherGoal: STAGE_FINISHER_GOAL,
         fightSeconds: this.stageStats.fightSeconds,
+        secondsLimit: getStageParSeconds(stage as StageId),
       }),
       unlockedBuff,
     };
@@ -1794,6 +1803,7 @@ export class Game {
       e.hurtFlash = Math.max(0, e.hurtFlash - dt);
       e.attackCooldown = Math.max(0, e.attackCooldown - dt);
       if (e.exposedTimer) e.exposedTimer = Math.max(0, e.exposedTimer - dt);
+      if (e.type === 'boss') updateStaggerResist(e, dt);
 
       const dx = this.player.cx - (e.x + e.w / 2);
       const dy = this.player.cy - (e.y + e.h / 2);
@@ -2258,6 +2268,8 @@ export class Game {
       this.stageStats.hazardHitsTaken++;
       return;
     }
+    // Flinching from an earlier hit lets the pulse pass, but that is neither a hit nor a dodge
+    if (result === 'evade' && !this.player.guarding) return;
     this.stageStats.hazardsDodged++;
     if (this.resonance.addHazardDodge(result === 'perfect')) this.audio.playShrine();
     this.arena.showDodge(result === 'perfect' ? Math.round(dodgeStagger * this.staggerGain) : 0);

@@ -75,6 +75,10 @@ export const LOCK_ON_STYLE: Record<StageId, LockOnStyle> = {
 
 export const MAX_STAGGER = 180;
 export const STAGGER_SECONDS = 2.6;
+/** For this long after a stagger ends, the boss's bar fills slower and a Light Pulse stops it only briefly. */
+export const STAGGER_RESIST_SECONDS = 5;
+export const STAGGER_RESIST_GAIN = 0.5;
+export const RESISTED_PULSE_STUN_SECONDS = 1;
 export const STAGGER_PER_HIT = 14;
 export const PERFECT_DODGE_STAGGER = 32;
 /** For a perfect dodge of an arena pulse. */

@@ -2,6 +2,9 @@ import {
   BOSS_PHASES,
   LOCK_ON_STYLE,
   MAX_STAGGER,
+  RESISTED_PULSE_STUN_SECONDS,
+  STAGGER_RESIST_GAIN,
+  STAGGER_RESIST_SECONDS,
   STAGGER_SECONDS,
   STAGGERED_DAMAGE,
   WEAKNESS_MATCH_BONUS,
@@ -124,13 +127,29 @@ export function applyStagger(boss: Enemy, amount: number): boolean {
   if (boss.aiState === 'dead' || boss.aiState === 'stunned') return false;
   boss.stagger = Math.min(MAX_STAGGER, (boss.stagger ?? 0) + amount);
   if (boss.stagger < MAX_STAGGER) return false;
-  staggerBoss(boss);
+  staggerBoss(boss, STAGGER_SECONDS);
   return true;
 }
 
-export function staggerBoss(boss: Enemy): void {
+/** What is left of the player's stagger while the boss resists it. */
+export function getStaggerResistance(boss: Enemy): number {
+  return boss.staggerResist ? STAGGER_RESIST_GAIN : 1;
+}
+
+/** A Light Pulse during a wind-up staggers at once, whatever the bar shows. */
+export function pulseStagger(boss: Enemy): void {
+  staggerBoss(boss, boss.staggerResist ? RESISTED_PULSE_STUN_SECONDS : STAGGER_SECONDS);
+}
+
+/** Counts down from the end of each stagger. */
+export function updateStaggerResist(boss: Enemy, dt: number): void {
+  boss.staggerResist =
+    boss.aiState === 'stunned' ? STAGGER_RESIST_SECONDS : Math.max(0, (boss.staggerResist ?? 0) - dt);
+}
+
+function staggerBoss(boss: Enemy, seconds: number): void {
   boss.aiState = 'stunned';
-  boss.stateTimer = STAGGER_SECONDS;
+  boss.stateTimer = seconds;
   boss.stagger = 0;
   boss.vx = 0;
   boss.lockOn = undefined;
