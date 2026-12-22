@@ -17,7 +17,7 @@ import {
   PERFECT_DODGE_STAGGER,
   STAGGER_PER_HIT,
 } from './config/bosses.config';
-import { GAUNTLET_HEAL_RATIO, GAUNTLET_MODE_ID, OVERCLOCK_MODIFIERS } from './config/gauntlet.config';
+import { GAUNTLET_HEAL_RATIO, GAUNTLET_MODE_ID, GAUNTLET_MODIFIERS } from './config/gauntlet.config';
 import { getBossDisplayName, type ArchetypeTag, type StageId } from './config/monsters.config';
 import { ArchetypeStance } from './game/archetypeStance';
 import { ArenaGimmick } from './game/arenaGimmick';
@@ -34,7 +34,7 @@ import { BEAM_RADIUS, CombatEffects } from './game/combatEffects';
 import { ComboChain } from './game/comboChain';
 import { EchoBuffs, type EchoBuffEntry } from './game/echoBuffs';
 import { GauntletRecords } from './game/gauntletRecords';
-import { GauntletRun, type GauntletOptions, type GauntletSummary } from './game/gauntletRun';
+import { GauntletRun, type GauntletOptions, type GauntletSummary } from './game/echoGauntlet';
 import { countSwitches, createStageStats, getStageRank, type StageClearSummary } from './game/stageStats';
 import { WaveMobManager } from './game/waveMobManager';
 import { InputState, Player } from './player';
@@ -137,7 +137,7 @@ export class Game {
   private stageClearShownAt = 0;
 
   // Echo Gauntlet
-  private gauntletOptions: GauntletOptions = { overclock: OVERCLOCK_MODIFIERS[0], anomaly: true };
+  private gauntletOptions: GauntletOptions = { modifier: GAUNTLET_MODIFIERS[0], anomaly: true };
   private gauntletRecords = new GauntletRecords();
   /** The run in progress; null during the campaign. */
   private gauntlet: GauntletRun | null = null;
@@ -584,7 +584,7 @@ export class Game {
 
     if (this.state === 'GAUNTLET_SETUP') {
       const index = ['Digit1', 'Digit2', 'Digit3'].indexOf(code);
-      if (index >= 0) this.pressGauntletSetup({ kind: 'overclock', index });
+      if (index >= 0) this.pressGauntletSetup({ kind: 'modifier', index });
       else if (code === 'KeyE') this.pressGauntletSetup({ kind: 'anomaly' });
       else if (code === 'Enter') this.pressGauntletSetup({ kind: 'start' });
       else if (code === 'Escape') this.pressGauntletSetup({ kind: 'back' });
@@ -592,8 +592,9 @@ export class Game {
     }
 
     if (this.state === 'GAUNTLET_RESULT') {
-      if (code === 'Enter') this.chooseGauntletResultAction('again');
-      else if (code === 'Escape') this.chooseGauntletResultAction('setup');
+      if (code === 'Enter') this.chooseGauntletResultAction('retry');
+      else if (code === 'KeyS') this.chooseGauntletResultAction('setup');
+      else if (code === 'Escape') this.chooseGauntletResultAction('campaign');
       return;
     }
 
@@ -767,7 +768,7 @@ export class Game {
       gauntlet: this.gauntlet,
       gauntletSummary: this.state === 'GAUNTLET_RESULT' ? this.gauntletSummary : null,
       gauntletOptions: this.gauntletOptions,
-      gauntletRecord: this.gauntletRecords.get(this.gauntletOptions.overclock.id),
+      gauntletRecord: this.gauntletRecords.get(this.gauntletOptions.modifier.id),
       audio: this.audio,
       camX: this.camX,
       camY: this.camY,
@@ -794,6 +795,7 @@ export class Game {
       hasDash: this.player.hasDash,
       dashReady: this.player.dashCooldown <= 0,
       muted: this.audio.muted,
+      inGauntlet: this.gauntlet !== null,
       archetype: this.getActiveBoss() ? this.stance.active : null,
     });
 
@@ -841,6 +843,7 @@ export class Game {
 
     this.playTime += dt;
     this.stageStats.elapsedSeconds += dt;
+    if (this.stageClearTimer <= 0) this.gauntlet?.update(dt);
     this.combo.update(dt);
     this.stance.update(dt);
     this.zoneBannerTimer = Math.max(0, this.zoneBannerTimer - dt);
@@ -857,7 +860,6 @@ export class Game {
       return;
     }
 
-    const hpBefore = this.player.hp;
     const zone = this.world[this.currentZoneId];
     const enemies = this.enemiesByZone[this.currentZoneId];
     const input = this.readInput();
@@ -900,7 +902,6 @@ export class Game {
       this.audio.playHurt();
       this.addShake(0.5);
       this.player.hp = Math.max(0, this.player.hp - PLAYER_DAMAGE.fall);
-      this.gauntlet?.breakFinisherChain();
       if (this.player.hp <= 0) {
         this.onPlayerDown();
         return;
@@ -957,7 +958,6 @@ export class Game {
     if (!this.gauntlet) this.updateInteractions(zone, enemies, input);
     this.updateCamera(dt, zone);
 
-    if (this.player.hp < hpBefore) this.gauntlet?.breakFinisherChain();
     if (this.player.hp <= 0) this.onPlayerDown();
   }
 
@@ -1246,7 +1246,6 @@ export class Game {
     const core = this.renderer.getEnemyCore(boss);
     if (combo.isFinisher) {
       this.stageStats.finishers++;
-      this.gauntlet?.countFinisher();
       this.effects.spawnFinisherFlash(core.x, core.y, staggered ? 1.25 : 1);
       this.audio.playArchetypeSwitch('heavy');
     }
@@ -1258,8 +1257,12 @@ export class Game {
     return { damage, isFinisher: combo.isFinisher };
   }
 
+  private get staggerGain(): number {
+    return this.gauntlet?.options.modifier.staggerGainMult ?? 1;
+  }
+
   private addStagger(boss: Enemy, amount: number): void {
-    if (applyStagger(boss, amount)) this.stageStats.staggers++;
+    if (applyStagger(boss, amount * this.staggerGain)) this.stageStats.staggers++;
   }
 
   private onBossDefeated(boss: Enemy): void {
@@ -1327,7 +1330,7 @@ export class Game {
       return;
     }
     this.audio.playUI();
-    if (hit.kind === 'overclock') this.gauntletOptions.overclock = OVERCLOCK_MODIFIERS[hit.index];
+    if (hit.kind === 'modifier') this.gauntletOptions.modifier = GAUNTLET_MODIFIERS[hit.index];
     else if (hit.kind === 'anomaly') this.gauntletOptions.anomaly = !this.gauntletOptions.anomaly;
     else this.state = 'TITLE';
   }
@@ -1351,7 +1354,6 @@ export class Game {
     boss.stateTimer = GAUNTLET_OPENING_SECONDS;
     this.enemiesByZone[zoneId] = [boss];
     this.announcedWeakness = getCurrentWeakness(boss);
-    this.player.damageTakenMultiplier = run.playerDamageMultiplier;
 
     const entryX = (boss.triggerX ?? boss.patrolMinX) + 20;
     this.enterZone(zoneId, entryX, spawn.y);
@@ -1371,24 +1373,22 @@ export class Game {
   }
 
   private finishGauntlet(run: GauntletRun): void {
-    const { overclock } = run.options;
-    const completed = run.rounds.length === run.stages.length;
-    const rank = completed ? run.getRank() : null;
-    const { elapsedSeconds, maxFinisherChain } = run;
-    const newRecords = rank
-      ? this.gauntletRecords.submit(overclock.id, { bestTimeSeconds: elapsedSeconds, bestRank: rank, maxFinisherChain })
-      : null;
+    const { modifier } = run.options;
+    const { rounds, elapsedSeconds, dodges, finishers, isCompleted } = run;
+    const rank = isCompleted ? run.getRank() : null;
+    const previousBest = this.gauntletRecords.get(modifier.id);
     this.gauntletSummary = {
       mode: GAUNTLET_MODE_ID,
-      overclock,
-      completed,
+      modifier,
+      completed: isCompleted,
       bossCount: run.stages.length,
-      rounds: run.rounds,
+      rounds,
       elapsedSeconds,
+      dodges,
+      finishers,
       rank,
-      maxFinisherChain,
-      record: this.gauntletRecords.get(overclock.id),
-      newRecords,
+      previousBest,
+      newRecords: rank && this.gauntletRecords.submit(modifier.id, rank, elapsedSeconds, finishers),
     };
     this.audio.setBossMode(false);
     this.gauntletResultShownAt = performance.now();
@@ -1397,8 +1397,15 @@ export class Game {
 
   private chooseGauntletResultAction(action: GauntletResultAction): void {
     if (performance.now() - this.gauntletResultShownAt < STAGE_CLEAR_INPUT_LOCK_MS) return;
-    if (action === 'again') this.startGauntlet();
-    else this.openGauntletSetup();
+    if (action === 'retry') {
+      this.startGauntlet();
+    } else if (action === 'setup') {
+      this.openGauntletSetup();
+    } else {
+      this.resetCampaign();
+      this.audio.playUI();
+      this.state = 'TITLE';
+    }
   }
 
   private announceWeaknessShift(boss: Enemy, core: { x: number; y: number }): void {
@@ -1638,8 +1645,9 @@ export class Game {
         this.addShake(0.5);
         const title = b.bossName ?? 'THE WARDEN OF SILENCE';
         if (this.gauntlet) {
-          const { round, stages, multiplier } = this.gauntlet;
-          this.showToast(title, `Round ${round + 1} of ${stages.length}  •  Overclock x${multiplier.toFixed(2)}`, 2.6);
+          const { round, stages, options, hpMultiplier } = this.gauntlet;
+          const detail = `Boss ${round + 1} of ${stages.length}  •  ${options.modifier.name}  •  HP x${hpMultiplier.toFixed(2)}`;
+          this.showToast(title, detail, 2.6);
         } else {
           this.showToast(title, 'Blast the boss with your Skill [K] during wind-ups to stagger them!', 4.5);
         }
@@ -1953,7 +1961,7 @@ export class Game {
     const result = this.resolveShotHit(cx, cy, knockDir, this.arena.hazardDamage, dodgeStagger);
     if (result === 'hit') return;
     this.stageStats.hazardsDodged++;
-    this.arena.showDodge(result === 'perfect' ? dodgeStagger : 0);
+    this.arena.showDodge(result === 'perfect' ? Math.round(dodgeStagger * this.staggerGain) : 0);
     this.audio.playHazardDodged();
   }
 
@@ -1976,7 +1984,7 @@ export class Game {
     if (boss && this.player.tryPerfectDodge()) {
       this.stageStats.perfectDodges++;
       this.addStagger(boss, dodgeStagger);
-      this.effects.perfectDodge(x, y, dodgeStagger);
+      this.effects.perfectDodge(x, y, Math.round(dodgeStagger * this.staggerGain));
       this.enemyFreezeTimer = PERFECT_DODGE_FREEZE_SECONDS;
       return 'perfect';
     }

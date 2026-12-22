@@ -57,7 +57,7 @@ export const MONSTER_SPECS = {
     defaultScale: 1,
     archetypeWeakness: 'mobility',
     expectedClips: ['idle', 'telegraph', 'attack'],
-    view: { height: 84, frame: 220, yaw: 50 },
+    view: { height: 74, frame: 220, yaw: 50 },
   },
   mob_locker_brute: {
     id: 'mob_locker_brute',
@@ -79,7 +79,7 @@ export const MONSTER_SPECS = {
     defaultScale: 1,
     archetypeWeakness: 'scan',
     expectedClips: ['idle', 'telegraph', 'attack'],
-    view: { height: 112, frame: 220, yaw: 40, hover: 7 },
+    view: { height: 96, frame: 220, yaw: 40, hover: 3 },
   },
 
   // ====== Bosses (ด่าน 1-9) ======
@@ -175,7 +175,8 @@ export const MONSTER_SPECS = {
     sockets: { ground: [0, 0, 0], core: [0, 0, 2.05] },
     defaultScale: 1,
     expectedClips: BOSS_CLIPS,
-    view: BOSS_VIEW,
+    // Its height includes the outer ring, so the body needs more room to match the other bosses
+    view: { ...BOSS_VIEW, height: 300, frame: 500 },
   },
   boss_9_flagship_sovereign: {
     id: 'boss_9_flagship_sovereign',

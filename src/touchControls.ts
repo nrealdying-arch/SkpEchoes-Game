@@ -32,6 +32,7 @@ export class MobileTouchControls {
   private btnPause: HTMLButtonElement | null;
   private btnIntroSkip: HTMLButtonElement | null;
   private pauseActions: HTMLElement | null;
+  private btnPauseRestart: HTMLElement | null;
   private btnPauseAudio: HTMLButtonElement | null;
   private btnInteract: HTMLButtonElement | null;
   private btnPulse: HTMLButtonElement | null;
@@ -56,6 +57,7 @@ export class MobileTouchControls {
     this.btnPause = document.getElementById('btn-pause') as HTMLButtonElement | null;
     this.btnIntroSkip = document.getElementById('btn-intro-skip') as HTMLButtonElement | null;
     this.pauseActions = document.getElementById('mobile-pause-actions');
+    this.btnPauseRestart = document.getElementById('btn-pause-restart');
     this.btnPauseAudio = document.getElementById('btn-pause-audio') as HTMLButtonElement | null;
     this.btnInteract = document.getElementById('btn-interact') as HTMLButtonElement | null;
     this.btnPulse = document.getElementById('btn-pulse') as HTMLButtonElement | null;
@@ -187,7 +189,7 @@ export class MobileTouchControls {
       this.callbacks.onPauseToggle();
     });
 
-    document.getElementById('btn-pause-restart')?.addEventListener('pointerdown', (e) => {
+    this.btnPauseRestart?.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();
       this.callbacks.onRestart();
@@ -270,6 +272,7 @@ export class MobileTouchControls {
     hasDash: boolean;
     dashReady: boolean;
     muted: boolean;
+    inGauntlet: boolean;
     /** The player's archetype during a boss fight, otherwise null. */
     archetype: ArchetypeTag | null;
   }): void {
@@ -287,6 +290,9 @@ export class MobileTouchControls {
 
     this.btnIntroSkip?.classList.toggle('hidden', params.state !== 'INTRO');
     this.pauseActions?.classList.toggle('hidden', params.state !== 'PAUSED');
+    if (this.btnPauseRestart) {
+      this.btnPauseRestart.textContent = params.inGauntlet ? 'LEAVE GAUNTLET' : 'RESTART';
+    }
     if (this.btnPauseAudio) {
       this.btnPauseAudio.textContent = params.muted ? 'AUDIO: OFF' : 'AUDIO: ON';
     }

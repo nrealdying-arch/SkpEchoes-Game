@@ -1,13 +1,13 @@
-import { OVERCLOCK_MODIFIERS, GAUNTLET_ROUND_MULTIPLIERS } from '../config/gauntlet.config';
+import { GAUNTLET_BOSS_COUNT, GAUNTLET_HEAL_RATIO, GAUNTLET_MODIFIERS, HP_STEP_PER_BOSS, SPEED_STEP_PER_BOSS } from '../config/gauntlet.config';
 import type { EchoBuffs } from '../game/echoBuffs';
 import type { GauntletRecord } from '../game/gauntletRecords';
-import type { GauntletOptions } from '../game/gauntletRun';
+import type { GauntletOptions } from '../game/echoGauntlet';
 import { hitTestEchoBuffPanel, renderEchoBuffPanel, type EchoBuffHit } from './echoBuffPanel';
 import { formatRunTime } from './gauntletResultCard';
 
 export type GauntletSetupHit =
   | EchoBuffHit
-  | { kind: 'overclock'; index: number }
+  | { kind: 'modifier'; index: number }
   | { kind: 'anomaly' }
   | { kind: 'start' }
   | { kind: 'back' };
@@ -25,20 +25,21 @@ const RIGHT = 1230;
 const OPTION_Y = 88;
 const OPTION_H = 76;
 const OPTION_GAP = 12;
-const OVERCLOCK_W = 216;
+const MODIFIER_W = 216;
 const ANOMALY: Box = { x: 760, y: OPTION_Y, w: RIGHT - 760, h: OPTION_H };
 const BACK: Box = { x: LEFT, y: 622, w: 190, h: 72 };
 const START: Box = { x: RIGHT - 330, y: 622, w: 330, h: 72 };
+const percent = (ratio: number) => `${Math.round(ratio * 100)}%`;
 const RULES = [
-  `${GAUNTLET_ROUND_MULTIPLIERS.length} random bosses from stages 1-9, one after another`,
-  `Each round is harder: ${GAUNTLET_ROUND_MULTIPLIERS.map((m) => `x${m.toFixed(2)}`).join(' / ')}`,
-  'Beating a boss restores only part of your health',
+  `${GAUNTLET_BOSS_COUNT} random bosses in a row; the last is from stages 7-9`,
+  `Each next boss: +${percent(HP_STEP_PER_BOSS)} HP, +${percent(SPEED_STEP_PER_BOSS)} speed`,
+  'Harder modifiers fill the stagger bar faster and score higher',
+  `Beating a boss restores ${percent(GAUNTLET_HEAL_RATIO)} of your health`,
   'One fall ends the run',
-  'Best results are kept for each Overclock level',
 ];
 
-function overclockBox(index: number): Box {
-  return { x: LEFT + index * (OVERCLOCK_W + OPTION_GAP), y: OPTION_Y, w: OVERCLOCK_W, h: OPTION_H };
+function modifierBox(index: number): Box {
+  return { x: LEFT + index * (MODIFIER_W + OPTION_GAP), y: OPTION_Y, w: MODIFIER_W, h: OPTION_H };
 }
 
 function contains(box: Box, x: number, y: number): boolean {
@@ -62,15 +63,15 @@ export function renderGauntletTitleButton(ctx: CanvasRenderingContext2D): void {
 
 /** The setup screen control at a point in view coordinates, if any. */
 export function hitTestGauntletSetup(buffs: EchoBuffs, x: number, y: number, compact: boolean): GauntletSetupHit | null {
-  const index = OVERCLOCK_MODIFIERS.findIndex((_, i) => contains(overclockBox(i), x, y));
-  if (index >= 0) return { kind: 'overclock', index };
+  const index = GAUNTLET_MODIFIERS.findIndex((_, i) => contains(modifierBox(i), x, y));
+  if (index >= 0) return { kind: 'modifier', index };
   if (contains(ANOMALY, x, y)) return { kind: 'anomaly' };
   if (contains(START, x, y)) return { kind: 'start' };
   if (contains(BACK, x, y)) return { kind: 'back' };
   return hitTestEchoBuffPanel(buffs, x, y, compact);
 }
 
-/** Where the player picks the Overclock Modifier, the Echo Anomaly and which boss buffs to bring. */
+/** Where the player picks the modifier, the Echo Anomaly and which boss buffs to bring. */
 export function renderGauntletSetup(
   ctx: CanvasRenderingContext2D,
   options: GauntletOptions,
@@ -84,10 +85,10 @@ export function renderGauntletSetup(
   ctx.font = '700 36px Cinzel, serif';
   ctx.fillText('ECHO GAUNTLET', (LEFT + RIGHT) / 2, 58);
 
-  OVERCLOCK_MODIFIERS.forEach((overclock, i) => {
-    const box = overclockBox(i);
-    const selected = overclock.id === options.overclock.id;
-    drawOption(ctx, box, selected, `${compact ? '' : `[${i + 1}] `}${overclock.label}`, `Overclock x${overclock.multiplier.toFixed(1)}`);
+  GAUNTLET_MODIFIERS.forEach((modifier, i) => {
+    const box = modifierBox(i);
+    const selected = modifier.id === options.modifier.id;
+    drawOption(ctx, box, selected, `${compact ? '' : `[${i + 1}] `}${modifier.name}`, `HP x${modifier.bossHpMult.toFixed(2)}  •  Speed x${modifier.bossSpeedMult.toFixed(2)}`);
   });
   drawOption(
     ctx,
@@ -117,11 +118,11 @@ export function renderGauntletSetup(
   const middle = (BACK.x + BACK.w + START.x) / 2;
   ctx.fillStyle = '#c4b5fd';
   ctx.font = '700 17px system-ui, sans-serif';
-  ctx.fillText(`${options.overclock.label} RECORDS`, middle, 650);
+  ctx.fillText(`${options.modifier.name} RECORDS`, middle, 650);
   ctx.fillStyle = '#e2e8f0';
   ctx.font = '600 19px system-ui, sans-serif';
   const text = record
-    ? `Time ${formatRunTime(record.bestTimeSeconds)}  •  Rank ${record.bestRank}  •  Chain x${record.maxFinisherChain}`
+    ? `${formatRunTime(record.bestElapsedSec)}  •  Rank ${record.bestRank}  •  Finishers ${record.maxFinishers}  •  Clears ${record.clears}`
     : 'No completed run yet';
   ctx.fillText(text, middle, 680);
   ctx.restore();

@@ -1,22 +1,23 @@
-import type { GauntletSummary } from '../game/gauntletRun';
+import type { GauntletSummary } from '../game/echoGauntlet';
 import { RANK_COLOR } from './stageClearCard';
 
-export type GauntletResultAction = 'again' | 'setup';
+export type GauntletResultAction = 'retry' | 'setup' | 'campaign';
 
 const CARD_W = 720;
 const CARD_H = 470;
 const PADDING = 32;
 const BUTTON_H = 64;
 const BUTTON_GAP = 14;
-const BUTTON_W = (CARD_W - PADDING * 2 - BUTTON_GAP) / 2;
+const BUTTON_W = (CARD_W - PADDING * 2 - BUTTON_GAP * 2) / 3;
 const BUTTONS: readonly { action: GauntletResultAction; label: string; key: string }[] = [
-  { action: 'setup', label: 'CHANGE SETUP', key: 'ESC' },
-  { action: 'again', label: 'NEW RUN', key: 'ENTER' },
+  { action: 'campaign', label: 'CAMPAIGN', key: 'ESC' },
+  { action: 'setup', label: 'CHANGE SETUP', key: 'S' },
+  { action: 'retry', label: 'RETRY RUN', key: 'ENTER' },
 ];
 
-/** Minutes, seconds and tenths, cut off rather than rounded. */
+/** Minutes, seconds and tenths. */
 export function formatRunTime(totalSeconds: number): string {
-  const tenths = Math.floor(totalSeconds * 10);
+  const tenths = Math.round(totalSeconds * 10);
   const seconds = ((tenths % 600) / 10).toFixed(1).padStart(4, '0');
   return `${Math.floor(tenths / 600)}:${seconds}`;
 }
@@ -37,7 +38,7 @@ export function hitTestGauntletResult(x: number, y: number, viewW: number, viewH
   return hit?.action ?? null;
 }
 
-/** The end of a run: every boss beaten with its own rank, then the run's results next to the records. */
+/** The end of a run: every boss beaten with its own rank, then the run's results next to the earlier records. */
 export function renderGauntletResultCard(
   ctx: CanvasRenderingContext2D,
   summary: GauntletSummary,
@@ -48,7 +49,7 @@ export function renderGauntletResultCard(
   const y = (viewH - CARD_H) / 2;
   const left = x + PADDING;
   const right = x + CARD_W - PADDING;
-  const { completed, overclock, record, newRecords, rank } = summary;
+  const { completed, modifier, previousBest, newRecords, rank } = summary;
 
   ctx.save();
   ctx.fillStyle = 'rgba(5, 7, 16, 0.6)';
@@ -66,7 +67,7 @@ export function renderGauntletResultCard(
   ctx.fillStyle = '#c4b5fd';
   ctx.font = '600 16px system-ui, sans-serif';
   ctx.fillText(
-    `${overclock.label} x${overclock.multiplier.toFixed(1)}  •  ${summary.rounds.length}/${summary.bossCount} bosses beaten`,
+    `${modifier.name}  •  ${summary.rounds.length}/${summary.bossCount} bosses beaten  •  ${summary.dodges} perfect dodges`,
     left,
     y + 78
   );
@@ -95,15 +96,15 @@ export function renderGauntletResultCard(
     {
       label: 'TIME',
       value: completed ? formatRunTime(summary.elapsedSeconds) : '-',
-      best: record && formatRunTime(record.bestTimeSeconds),
+      best: previousBest && formatRunTime(previousBest.bestElapsedSec),
       isNew: newRecords?.time,
     },
-    { label: 'RANK', value: rank ?? '-', best: record?.bestRank, isNew: newRecords?.rank },
+    { label: 'RANK', value: rank ?? '-', best: previousBest?.bestRank, isNew: newRecords?.rank },
     {
-      label: 'FINISHER CHAIN',
-      value: `x${summary.maxFinisherChain}`,
-      best: record && `x${record.maxFinisherChain}`,
-      isNew: newRecords?.chain,
+      label: 'COMBO FINISHERS',
+      value: String(summary.finishers),
+      best: previousBest && String(previousBest.maxFinishers),
+      isNew: newRecords?.finishers,
     },
   ];
   const columnW = (CARD_W - PADDING * 2) / columns.length;
@@ -121,11 +122,11 @@ export function renderGauntletResultCard(
     ctx.fillText(value, centerX, statsY + 60);
     ctx.fillStyle = isNew ? '#facc15' : '#c4b5fd';
     ctx.font = '700 15px system-ui, sans-serif';
-    ctx.fillText(isNew ? '★ NEW BEST' : `BEST ${best ?? '-'}`, centerX, statsY + 92);
+    ctx.fillText(isNew ? `★ NEW BEST${best ? ` (was ${best})` : ''}` : `BEST ${best ?? '-'}`, centerX, statsY + 92);
   });
 
   BUTTONS.forEach(({ action, label, key }, i) => {
-    const primary = action === 'again';
+    const primary = action === 'retry';
     const button = getButtonPosition(i, viewW, viewH);
     ctx.fillStyle = primary ? '#f5c368' : 'rgba(30, 41, 59, 0.95)';
     ctx.fillRect(button.x, button.y, BUTTON_W, BUTTON_H);

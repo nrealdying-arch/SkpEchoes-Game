@@ -40,8 +40,6 @@ export class Player {
 
   public hp = 100;
   public maxHp = 100;
-  /** Raised by the gauntlet's Overclock Modifier. */
-  public damageTakenMultiplier = 1;
   public energy = 100;
   public maxEnergy = 100;
 
@@ -140,7 +138,7 @@ export class Player {
 
   public takeDamage(amount: number, knockDir: number, invulnSeconds = 1.05): boolean {
     if (this.invulnerable) return false;
-    this.hp = Math.max(0, this.hp - Math.round(amount * this.damageTakenMultiplier));
+    this.hp = Math.max(0, this.hp - amount);
     this.invulnTimer = invulnSeconds;
     this.hurtTimer = 0.24;
     const knockMult = this.characterId === 'aegis' ? 0.55 : 1;

@@ -80,14 +80,13 @@ export function getBossPhaseIndex(boss: BossHealth): number {
 export function getBossPacing(boss: BossHealth & Pick<Enemy, 'tempo'>): BossPacing {
   const index = getBossPhaseIndex(boss);
   const current = BOSS_PHASES[(boss.bossVariant ?? 3) as StageId][index];
-  const tempo = boss.tempo ?? 1;
   const phase = index === 0 ? 1 : 2;
   return {
     phase,
-    speedMult: (current.moveSpeed / MOVE_SPEED_AT_ORIGINAL_PACE) * tempo,
+    speedMult: (current.moveSpeed / MOVE_SPEED_AT_ORIGINAL_PACE) * (boss.tempo ?? 1),
     telegraphSeconds: current.telegraphMs / 1000,
     castSeconds: current.telegraphMs / 1000,
-    restSeconds: (current.attackCooldownMs / 1000 - SWING_RECOVER_SECONDS[phase]) / tempo,
+    restSeconds: current.attackCooldownMs / 1000 - SWING_RECOVER_SECONDS[phase],
   };
 }
 

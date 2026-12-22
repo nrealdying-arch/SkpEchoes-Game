@@ -7,8 +7,10 @@ import { getBossPhaseIndex, getCurrentWeakness, getPhaseThresholds, getStaggered
 import type { CombatEffects, CombatPopup } from '../game/combatEffects';
 import type { ComboChain } from '../game/comboChain';
 import type { EchoBuffs } from '../game/echoBuffs';
+import type { GauntletRun } from '../game/echoGauntlet';
 import type { WaveMobManager } from '../game/waveMobManager';
 import type { EchoBuffHit } from './echoBuffPanel';
+import { formatRunTime } from './gauntletResultCard';
 import type { Enemy } from '../types';
 
 const BAR_WIDTH = 440;
@@ -57,12 +59,13 @@ export interface BossHudData {
   combo: ComboChain;
   buffs: EchoBuffs;
   waveMobs: WaveMobManager;
+  gauntlet: GauntletRun | null;
   /** On small screens the buffs show only on the pause screen, and the mob row becomes a short counter. */
   compact: boolean;
 }
 
 /** Rows below the combo row, each placed under the ones that show. */
-function getRows({ buffs, arena, compact }: BossHudData) {
+function getRows({ buffs, arena, gauntlet, compact }: BossHudData) {
   let y = COMBO_Y + ROW_H + ROW_GAP;
   const place = (shown: boolean, height: number): number | null => {
     if (!shown) return null;
@@ -75,7 +78,8 @@ function getRows({ buffs, arena, compact }: BossHudData) {
   const buffTotalY = place(showBuffs, ROW_H);
   const zoneY = place(arena.config !== null, ROW_H);
   const mobY = place(!compact, ROW_H);
-  return { chipY, buffTotalY, zoneY, mobY, bottom: y };
+  const gauntletY = place(gauntlet !== null, ROW_H);
+  return { chipY, buffTotalY, zoneY, mobY, gauntletY, bottom: y };
 }
 
 export function getBossHudBottom(data: BossHudData): number {
@@ -139,7 +143,7 @@ export function renderBossHud(
   boss: Enemy | undefined,
   data: BossHudData
 ): void {
-  const { camX, camY, time, effects, stance, audio, arena, combo, buffs, waveMobs } = data;
+  const { camX, camY, time, effects, stance, audio, arena, combo, buffs, waveMobs, gauntlet } = data;
   ctx.save();
   if (boss) {
     drawBars(ctx, viewW, time, boss);
@@ -152,6 +156,7 @@ export function renderBossHud(
     if (rows.buffTotalY !== null) drawBuffTotals(ctx, viewW, rows.buffTotalY, buffs);
     if (rows.zoneY !== null) drawArenaBadges(ctx, viewW, rows.zoneY, stance, arena);
     drawWaveMobs(ctx, viewW, rows.mobY, waveMobs);
+    if (gauntlet && rows.gauntletY !== null) drawGauntletProgress(ctx, viewW, rows.gauntletY, gauntlet, data.compact);
   }
   for (const popup of effects.popups) drawPopup(ctx, popup, camX, camY);
   if (effects.flash > 0) drawEdgeFlash(ctx, viewW, viewH, effects.flash);
@@ -274,6 +279,30 @@ function drawAnomalyStatus(ctx: CanvasRenderingContext2D, right: number, boss: E
 function drawPhaseMarks(ctx: CanvasRenderingContext2D, x: number, boss: Enemy): void {
   ctx.fillStyle = '#f5e8ff';
   for (const ratio of getPhaseThresholds(boss).slice(1)) ctx.fillRect(x + BAR_WIDTH * ratio - 1.5, BAR_Y - 3, 3, 20);
+}
+
+/** Which boss of the run this is, the stages drawn and the time so far. Leaving is on the pause screen. */
+function drawGauntletProgress(
+  ctx: CanvasRenderingContext2D,
+  viewW: number,
+  y: number,
+  { options, round, stages, elapsedSeconds }: GauntletRun,
+  compact: boolean
+): void {
+  const left = getBarX(viewW);
+  const progress = `BOSS ${round + 1}/${stages.length}`;
+  const text = compact ? progress : `GAUNTLET ${options.modifier.label}  •  ${progress}  •  STAGES ${stages.join(' › ')}`;
+  ctx.fillStyle = 'rgba(58, 20, 92, 0.82)';
+  ctx.fillRect(left, y, BAR_WIDTH, ROW_H);
+  ctx.strokeStyle = '#c084fc';
+  ctx.lineWidth = 1.3;
+  ctx.strokeRect(left, y, BAR_WIDTH, ROW_H);
+  ctx.font = '700 11px system-ui, sans-serif';
+  ctx.fillStyle = '#f3e8ff';
+  ctx.textAlign = 'left';
+  ctx.fillText(text, left + 8, y + 13);
+  ctx.textAlign = 'right';
+  ctx.fillText(formatRunTime(elapsedSeconds), left + BAR_WIDTH - 8, y + 13);
 }
 
 /** The next hit of the scan, mobility, heavy combo and the time left to land it. */

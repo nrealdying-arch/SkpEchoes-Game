@@ -229,7 +229,7 @@ export interface Enemy {
   windUpSeconds?: number;
   /** Where a boss's locked shot is aimed; set only while it winds that shot up. */
   lockOn?: { x: number; y: number };
-  /** Multiplies a gauntlet boss's movement speed and shortens its rests. */
+  /** Multiplies a gauntlet boss's movement and shot speed. */
   tempo?: number;
   /** Set on the Echo Anomaly: the weakness of each phase, in order. */
   weaknessByPhase?: ArchetypeTag[];
