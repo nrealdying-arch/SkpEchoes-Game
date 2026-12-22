@@ -97,10 +97,10 @@ export function renderStageClearCard(
   const stats: [string, number][] = [
     ['Hazards dodged', summary.hazardsDodged],
     ['Perfect dodges', summary.perfectDodges],
+    ['Parries & deflects', summary.deflects],
     ['Combo finishers', summary.finishers],
     ['Boss staggers', summary.staggers],
     ['Wave mobs defeated', summary.waveMobsDefeated],
-    ['Archetype switches', summary.totalSwitches],
   ];
   const columnW = (CARD_W - PADDING * 2 - 32) / 2;
   stats.forEach(([label, value], i) => {
@@ -120,7 +120,7 @@ export function renderStageClearCard(
   ctx.textAlign = 'left';
   ctx.fillStyle = '#cbd5e1';
   ctx.font = '600 14px system-ui, sans-serif';
-  ctx.fillText(`Switches: Heavy ${heavy} • Mobility ${mobility} • Scan ${scan}`, left, y + 234);
+  ctx.fillText(`Switches ${summary.totalSwitches}: Heavy ${heavy} • Mobility ${mobility} • Scan ${scan}`, left, y + 234);
 
   if (summary.newBuff) {
     ctx.fillStyle = '#7dd3fc';

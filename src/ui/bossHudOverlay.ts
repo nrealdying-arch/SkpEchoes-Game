@@ -6,6 +6,9 @@ import type { ArenaGimmick } from '../game/arenaGimmick';
 import { getStaggeredDamage } from '../game/bossStateMachine';
 import type { CombatEffects, CombatPopup } from '../game/combatEffects';
 import type { ComboChain } from '../game/comboChain';
+import { ECHO_ART_ORDER, type EchoArtsSnapshot } from '../game/echoArts';
+import { ELITE_MOB_SPECS, type EliteMobKind } from '../game/eliteMobs';
+import type { ResonanceGauge } from '../game/resonanceGauge';
 import type { EchoBuffs } from '../game/echoBuffs';
 import type { WaveMobManager } from '../game/waveMobManager';
 import type { EchoBuffHit } from './echoBuffPanel';
@@ -44,6 +47,13 @@ export const ARCHETYPE_ORDER: readonly ArchetypeTag[] = ['heavy', 'mobility', 's
 
 export const ARCHETYPE_ACCENT: Record<ArchetypeTag, string> = { heavy: '#f97316', mobility: '#38bdf8', scan: '#34d399' };
 
+/** The key for each archetype's active skill. */
+export const ECHO_ART_KEY: Record<ArchetypeTag, string> = { scan: 'U', mobility: 'I', heavy: 'O' };
+const GAUGE_H = 13;
+const ART_GAP = 6;
+const ART_H = 24;
+const ART_W = (BAR_WIDTH - ART_GAP * 2) / 3;
+
 export interface BossHudData {
   camX: number;
   camY: number;
@@ -55,12 +65,14 @@ export interface BossHudData {
   combo: ComboChain;
   buffs: EchoBuffs;
   waveMobs: WaveMobManager;
-  /** On small screens the buffs show only on the pause screen, and the mob row becomes a short counter. */
+  echoArts: EchoArtsSnapshot;
+  resonance: ResonanceGauge;
+  /** On small screens the buffs show only on the pause screen, the skills only on the touch buttons, and the mob row becomes a short counter. */
   compact: boolean;
 }
 
 /** Rows below the combo row, each placed under the ones that show. */
-function getRows({ buffs, arena, compact }: BossHudData) {
+function getRows({ buffs, arena, compact }: Pick<BossHudData, 'buffs' | 'arena' | 'compact'>) {
   let y = COMBO_Y + ROW_H + ROW_GAP;
   const place = (shown: boolean, height: number): number | null => {
     if (!shown) return null;
@@ -73,7 +85,9 @@ function getRows({ buffs, arena, compact }: BossHudData) {
   const buffTotalY = place(showBuffs, ROW_H);
   const zoneY = place(arena.config !== null, ROW_H);
   const mobY = place(!compact, ROW_H);
-  return { chipY, buffTotalY, zoneY, mobY, bottom: y };
+  const artsY = place(!compact, ART_H);
+  const gaugeY = place(true, GAUGE_H);
+  return { chipY, buffTotalY, zoneY, mobY, artsY, gaugeY, bottom: y };
 }
 
 export function getBossHudBottom(data: BossHudData): number {
@@ -83,6 +97,7 @@ export function getBossHudBottom(data: BossHudData): number {
 export type BossHudHit =
   | { kind: 'archetype'; archetype: ArchetypeTag }
   | { kind: 'slider'; channel: AudioChannel }
+  | { kind: 'echoArt'; archetype: ArchetypeTag }
   | EchoBuffHit
   | { kind: 'mute' }
   | { kind: 'reset' };
@@ -97,7 +112,7 @@ function getSliderX(channel: AudioChannel, viewW: number): number {
 }
 
 /** The boss HUD control at a point in view coordinates, if any. */
-export function hitTestBossHud(x: number, y: number, viewW: number, buffs: EchoBuffs, compact: boolean): BossHudHit | null {
+export function hitTestBossHud(x: number, y: number, viewW: number, buffs: EchoBuffs, arena: ArenaGimmick, compact: boolean): BossHudHit | null {
   const muteX = getMuteX(viewW);
   if (x >= muteX - 8 && x <= muteX + MUTE_SIZE + 8 && y >= 0 && y <= BAR_Y + MUTE_SIZE + 8) return { kind: 'mute' };
   const left = getBarX(viewW);
@@ -107,6 +122,11 @@ export function hitTestBossHud(x: number, y: number, viewW: number, buffs: EchoB
   if (y >= PILL_Y - TOUCH_MARGIN && y < rowSplit) {
     const index = Math.min(2, Math.floor((x - left) / (PILL_W + PILL_GAP)));
     return { kind: 'archetype', archetype: ARCHETYPE_ORDER[index] };
+  }
+  const { artsY } = getRows({ buffs, arena, compact });
+  if (artsY !== null && y >= artsY && y <= artsY + ART_H) {
+    const index = Math.min(2, Math.floor((x - left) / (ART_W + ART_GAP)));
+    return { kind: 'echoArt', archetype: ECHO_ART_ORDER[index] };
   }
   if (!compact && buffs.entries.length > 0 && y >= COMBO_Y && y <= CHIP_Y + CHIP_H + TOUCH_MARGIN) {
     if (x >= left + BAR_WIDTH - ALL_CHIPS_W) return { kind: 'allBuffs' };
@@ -150,6 +170,8 @@ export function renderBossHud(
     if (rows.buffTotalY !== null) drawBuffTotals(ctx, viewW, rows.buffTotalY, buffs);
     if (rows.zoneY !== null) drawArenaBadges(ctx, viewW, rows.zoneY, stance, arena);
     drawWaveMobs(ctx, viewW, rows.mobY, waveMobs);
+    if (rows.artsY !== null) drawEchoArts(ctx, viewW, rows.artsY, data.echoArts);
+    if (rows.gaugeY !== null) drawResonance(ctx, viewW, rows.gaugeY, data.resonance);
   }
   for (const popup of effects.popups) drawPopup(ctx, popup, camX, camY);
   if (effects.flash > 0) drawEdgeFlash(ctx, viewW, viewH, effects.flash);
@@ -340,31 +362,106 @@ function drawBuffTotals(ctx: CanvasRenderingContext2D, viewW: number, y: number,
   ctx.fillText(`BUFFS [B]: ${parts.filter(Boolean).join(' • ')}`, left + 8, y + 13, BAR_WIDTH - 16);
 }
 
-/** Mobs left in the boss's wave. Without a row of its own it is a short counter beside the stagger status. */
+const ELITE_TAGS: readonly { kind: EliteMobKind; label: string }[] = [
+  { kind: 'jammer_wisp', label: 'JAM' },
+  { kind: 'relay_conduit', label: 'RLY' },
+  { kind: 'aegis_carrier', label: 'AEG' },
+];
+const ELITE_COLOR = '#c084fc';
+
+/**
+ * Mobs left in the boss's wave, with a tag for each kind of living elite.
+ * Without a row of its own it is a short counter beside the stagger status.
+ */
 function drawWaveMobs(ctx: CanvasRenderingContext2D, viewW: number, y: number | null, waveMobs: WaveMobManager): void {
   const left = getBarX(viewW);
-  const { aliveCount, queuedCount, defeated } = waveMobs;
+  const { aliveCount, queuedCount, defeated, eliteAlive } = waveMobs;
   const cleared = aliveCount + queuedCount === 0 && defeated > 0;
+  const tags = ELITE_TAGS.filter(({ kind }) => eliteAlive[kind] > 0);
+  const eliteCount = tags.reduce((sum, { kind }) => sum + eliteAlive[kind], 0);
   ctx.font = '700 11px system-ui, sans-serif';
 
   if (y === null) {
     ctx.textAlign = 'right';
-    ctx.fillStyle = cleared ? '#a7f3d0' : '#e2e8f0';
-    ctx.fillText(cleared ? 'MOBS CLEARED' : `MOBS ${aliveCount + queuedCount}`, left + BAR_WIDTH, STATUS_Y);
+    ctx.fillStyle = cleared ? '#a7f3d0' : eliteCount > 0 ? '#e9d5ff' : '#e2e8f0';
+    const elites = eliteCount > 0 ? ` • ELITE ${eliteCount}` : '';
+    ctx.fillText(cleared ? 'MOBS CLEARED' : `MOBS ${aliveCount + queuedCount}${elites}`, left + BAR_WIDTH, STATUS_Y);
     return;
   }
 
   ctx.fillStyle = cleared ? 'rgba(6, 60, 46, 0.82)' : 'rgba(15, 23, 42, 0.78)';
   ctx.fillRect(left, y, BAR_WIDTH, ROW_H);
-  ctx.lineWidth = cleared ? 1.5 : 1;
-  ctx.strokeStyle = cleared ? '#34d399' : 'rgba(148, 163, 184, 0.4)';
+  ctx.lineWidth = cleared || eliteCount > 0 ? 1.5 : 1;
+  ctx.strokeStyle = eliteCount > 0 ? ELITE_COLOR : cleared ? '#34d399' : 'rgba(148, 163, 184, 0.4)';
   ctx.strokeRect(left, y, BAR_WIDTH, ROW_H);
   ctx.textAlign = 'left';
   ctx.fillStyle = cleared ? '#a7f3d0' : '#e2e8f0';
-  ctx.fillText(cleared ? 'WAVE MOBS: CLEARED' : `MOBS: ${aliveCount} ALIVE (+${queuedCount} QUEUE)`, left + 8, y + 13);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#facc15';
-  ctx.fillText(`DEFEATED: ${defeated}`, left + BAR_WIDTH - 8, y + 13);
+  const status = cleared ? 'WAVE MOBS: CLEARED' : `MOBS: ${aliveCount} (+${queuedCount})`;
+  ctx.fillText(`${status} • DEFEATED ${defeated}`, left + 8, y + 13);
+
+  let tagRight = left + BAR_WIDTH - 4;
+  ctx.textAlign = 'center';
+  ctx.font = '700 10px system-ui, sans-serif';
+  for (const { kind, label } of [...tags].reverse()) {
+    const text = `${label}:${eliteAlive[kind]}`;
+    const width = ctx.measureText(text).width + 10;
+    const color = ARCHETYPE_ACCENT[ELITE_MOB_SPECS[kind].counterArchetype];
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.95)';
+    ctx.fillRect(tagRight - width, y + 2, width, ROW_H - 4);
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = color;
+    ctx.strokeRect(tagRight - width, y + 2, width, ROW_H - 4);
+    ctx.fillStyle = color;
+    ctx.fillText(text, tagRight - width / 2, y + 13);
+    tagRight -= width + 4;
+  }
+}
+
+/** Charge towards the skill cooldown boost, or the time left of it. */
+function drawResonance(ctx: CanvasRenderingContext2D, viewW: number, y: number, resonance: ResonanceGauge): void {
+  const left = getBarX(viewW);
+  const { isActive, fillRatio } = resonance;
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+  ctx.fillRect(left, y, BAR_WIDTH, GAUGE_H);
+  ctx.fillStyle = isActive ? '#facc15' : '#7c3aed';
+  ctx.fillRect(left, y, BAR_WIDTH * fillRatio, GAUGE_H);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = isActive ? '#fef08a' : 'rgba(167, 139, 250, 0.6)';
+  ctx.strokeRect(left, y, BAR_WIDTH, GAUGE_H);
+  ctx.textAlign = 'center';
+  ctx.font = '700 10px system-ui, sans-serif';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
+  ctx.fillStyle = '#f8fafc';
+  const text = isActive ? 'ECHO RESONANCE • SKILL COOLDOWNS -40%' : `ECHO RESONANCE ${Math.round(fillRatio * 100)}%`;
+  ctx.strokeText(text, left + BAR_WIDTH / 2, y + 10);
+  ctx.fillText(text, left + BAR_WIDTH / 2, y + 10);
+}
+
+/** The three active skills and their cooldowns; the current archetype's has a yellow inner outline. */
+function drawEchoArts(ctx: CanvasRenderingContext2D, viewW: number, y: number, arts: EchoArtsSnapshot): void {
+  const left = getBarX(viewW);
+  ctx.textAlign = 'center';
+  ctx.font = '700 11px system-ui, sans-serif';
+  ECHO_ART_ORDER.forEach((tag, i) => {
+    const { isReady, readyRatio, remainingSec, shortLabel } = arts.slots[tag];
+    const x = left + i * (ART_W + ART_GAP);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+    ctx.fillRect(x, y, ART_W, ART_H);
+    ctx.fillStyle = isReady ? 'rgba(56, 189, 248, 0.28)' : 'rgba(100, 116, 139, 0.4)';
+    ctx.fillRect(x, y, ART_W * readyRatio, ART_H);
+    ctx.lineWidth = isReady ? 1.6 : 1;
+    ctx.strokeStyle = isReady ? '#38bdf8' : arts.boosted ? '#facc15' : 'rgba(148, 163, 184, 0.35)';
+    ctx.strokeRect(x, y, ART_W, ART_H);
+    if (tag === arts.activeArchetype) {
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = '#facc15';
+      ctx.strokeRect(x + 3, y + 3, ART_W - 6, ART_H - 6);
+    }
+    ctx.fillStyle = isReady ? '#e0f2fe' : arts.boosted ? '#fef08a' : '#cbd5e1';
+    const status = isReady ? 'READY' : `${remainingSec.toFixed(1)}s`;
+    ctx.fillText(`[${ECHO_ART_KEY[tag]}] ${shortLabel} ${status}`, x + ART_W / 2, y + 16);
+  });
 }
 
 /** The arena zone with the player's current stagger bonus, and a banner after dodging its pulse. */

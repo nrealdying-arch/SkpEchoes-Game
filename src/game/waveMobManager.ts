@@ -1,5 +1,6 @@
-import { STAGE_MOB_ROSTER, type StageId, type StageMobSpawnSpec } from '../config/monsters.config';
+import { getStageWave, type StageId, type StageMobSpawnSpec } from '../config/monsters.config';
 import type { Enemy, EnemySpawn } from '../types';
+import type { EliteAliveCounts } from './eliteMobs';
 
 const MAX_CONCURRENT = 4;
 const SPAWN_INTERVAL_SECONDS = 1.6;
@@ -29,8 +30,7 @@ export class WaveMobManager {
   public update(dt: number, boss: Enemy | undefined, playerX: number): EnemySpawn | null {
     if (!boss) return null;
     if (!this.queue) {
-      const roster = STAGE_MOB_ROSTER[(boss.bossVariant ?? 3) as StageId];
-      this.queue = roster.flatMap((spec) => Array<StageMobSpawnSpec>(spec.count).fill(spec));
+      this.queue = getStageWave((boss.bossVariant ?? 3) as StageId);
       this.spawnTimer = SPAWN_INTERVAL_SECONDS;
     }
     this.spawnTimer -= dt;
@@ -72,6 +72,14 @@ export class WaveMobManager {
 
   public get aliveCount(): number {
     return this.mobs.filter((mob) => mob.aiState !== 'dead').length;
+  }
+
+  public get eliteAlive(): EliteAliveCounts {
+    const alive: EliteAliveCounts = { jammer_wisp: 0, relay_conduit: 0, aegis_carrier: 0 };
+    for (const { wave, aiState } of this.mobs) {
+      if (wave?.elite && aiState !== 'dead') alive[wave.elite.kind]++;
+    }
+    return alive;
   }
 
   public get queuedCount(): number {

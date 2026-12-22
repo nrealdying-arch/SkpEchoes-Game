@@ -194,6 +194,21 @@ body {
   pointer-events: none;
 }
 
+/* Sits left of the action grid without changing its layout */
+.touch-right {
+  position: relative;
+}
+
+.art-column {
+  position: absolute;
+  right: calc(100% + 10px);
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+}
+
 /* Individual Virtual Glass Buttons */
 .vbtn {
   pointer-events: auto;
@@ -254,6 +269,38 @@ body {
   height: 60px;
   border-color: rgba(98, 232, 255, 0.65);
   background: rgba(12, 32, 52, 0.52);
+}
+
+.vbtn-art {
+  --accent: #34d399;
+  width: 46px;
+  height: 46px;
+  border-color: var(--accent);
+}
+
+.vbtn-art[data-art='mobility'] {
+  --accent: #38bdf8;
+}
+
+.vbtn-art[data-art='heavy'] {
+  --accent: #f97316;
+}
+
+.vbtn-art .vbtn-lbl {
+  font-size: 10px;
+}
+
+.vbtn-art.cooling {
+  border-color: rgba(148, 163, 184, 0.5);
+  background: linear-gradient(to top, rgba(148, 163, 184, 0.42) var(--ready, 100%), rgba(10, 14, 30, 0.62) 0);
+}
+
+.vbtn-art.cooling .vbtn-lbl {
+  font-size: 15px;
+}
+
+.vbtn-art.boosted {
+  border-color: #facc15;
 }
 
 .vbtn-interact {
@@ -367,6 +414,10 @@ body {
   .vbtn-interact {
     width: 50px;
     height: 50px;
+  }
+  .vbtn-art {
+    width: 42px;
+    height: 42px;
   }
   .vbtn-lbl {
     font-size: 9.5px;
