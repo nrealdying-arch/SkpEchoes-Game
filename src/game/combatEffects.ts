@@ -6,6 +6,7 @@ const UNIT = 60;
 const MAX_BURSTS = 10;
 const BEAM_SECONDS = 0.35;
 const FLASH_SECONDS = 0.24;
+const FINISHER_FLASH_SECONDS = 0.36;
 const RISE_SPEED = { stagger: 1.15 * UNIT, crit: 1.45 * UNIT };
 export const BEAM_RADIUS = 0.18 * UNIT;
 
@@ -38,6 +39,13 @@ interface ImpactBurst {
   age: number;
 }
 
+interface FinisherFlash {
+  x: number;
+  y: number;
+  age: number;
+  seconds: number;
+}
+
 const BURST_STYLE = {
   hit: { seconds: 0.34, ring: '#f43f5e', spark: '#fbbf24', growth: 2.4 },
   evade: { seconds: 0.28, ring: '#38bdf8', spark: '#34d399', growth: 2.4 },
@@ -51,6 +59,7 @@ export class CombatEffects {
   private beams: Beam[] = [];
   private bursts: ImpactBurst[] = [];
   private flashAge = FLASH_SECONDS;
+  private finisherFlash: FinisherFlash | null = null;
   public popups: CombatPopup[] = [];
 
   /** Strength of the perfect-dodge screen flash, 1 to 0. */
@@ -65,6 +74,18 @@ export class CombatEffects {
   public spawnBurst(x: number, y: number, kind: ImpactBurstKind): void {
     if (this.bursts.length >= MAX_BURSTS) this.bursts.shift();
     this.bursts.push({ x, y, kind, age: 0 });
+  }
+
+  /** Gold flash on the boss's core; a stronger one lasts longer. */
+  public spawnFinisherFlash(x: number, y: number, strength: number): void {
+    this.finisherFlash = { x, y, age: 0, seconds: FINISHER_FLASH_SECONDS * strength };
+  }
+
+  /** Keeps the finisher flash on the core of a moving boss. */
+  public followCore(x: number, y: number): void {
+    if (!this.finisherFlash) return;
+    this.finisherFlash.x = x;
+    this.finisherFlash.y = y;
   }
 
   public perfectDodge(x: number, y: number, stagger: number): void {
@@ -82,6 +103,7 @@ export class CombatEffects {
 
   public update(dt: number): void {
     this.flashAge += dt;
+    if (this.finisherFlash && (this.finisherFlash.age += dt) >= this.finisherFlash.seconds) this.finisherFlash = null;
     for (const popup of this.popups) {
       popup.age += dt;
       popup.y -= RISE_SPEED[popup.kind] * dt;
@@ -98,12 +120,14 @@ export class CombatEffects {
     this.bursts = [];
     this.popups = [];
     this.flashAge = FLASH_SECONDS;
+    this.finisherFlash = null;
   }
 
   public draw(ctx: CanvasRenderingContext2D): void {
     ctx.save();
     for (const beam of this.beams) this.drawBeam(ctx, beam);
     for (const burst of this.bursts) this.drawBurst(ctx, burst);
+    if (this.finisherFlash) this.drawFinisherFlash(ctx, this.finisherFlash);
     ctx.restore();
   }
 
@@ -125,6 +149,21 @@ export class CombatEffects {
     ctx.strokeStyle = '#38bdf8';
     ctx.lineWidth = 0.12 * UNIT;
     ctx.stroke();
+  }
+
+  private drawFinisherFlash(ctx: CanvasRenderingContext2D, flash: FinisherFlash): void {
+    const t = flash.age / flash.seconds;
+    const radius = 0.65 * UNIT * (0.65 + t * 2.1);
+    const glow = ctx.createRadialGradient(flash.x, flash.y, 0, flash.x, flash.y, radius);
+    glow.addColorStop(0, '#fff7d6');
+    glow.addColorStop(0.45, '#facc15');
+    glow.addColorStop(1, 'rgba(250, 204, 21, 0)');
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.92 * (1 - t);
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(flash.x, flash.y, radius, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   private drawBurst(ctx: CanvasRenderingContext2D, burst: ImpactBurst): void {

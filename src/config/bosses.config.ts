@@ -42,6 +42,21 @@ export const BOSS_PHASES: Record<StageId, readonly BossPhaseConfig[]> = {
     { state: 'phase_2', hpThresholdRatio: 0.6, moveSpeed: 4.4, telegraphMs: 490, attackCooldownMs: 1300 },
     { state: 'enrage', hpThresholdRatio: 0.25, moveSpeed: 5.5, telegraphMs: 380, attackCooldownMs: 950 },
   ],
+  7: [
+    { state: 'phase_1', hpThresholdRatio: 1.0, moveSpeed: 3.5, telegraphMs: 590, attackCooldownMs: 1600 },
+    { state: 'phase_2', hpThresholdRatio: 0.6, moveSpeed: 4.5, telegraphMs: 470, attackCooldownMs: 1250 },
+    { state: 'enrage', hpThresholdRatio: 0.25, moveSpeed: 5.6, telegraphMs: 360, attackCooldownMs: 920 },
+  ],
+  8: [
+    { state: 'phase_1', hpThresholdRatio: 1.0, moveSpeed: 3.8, telegraphMs: 560, attackCooldownMs: 1550 },
+    { state: 'phase_2', hpThresholdRatio: 0.62, moveSpeed: 4.9, telegraphMs: 440, attackCooldownMs: 1180 },
+    { state: 'enrage', hpThresholdRatio: 0.28, moveSpeed: 6.1, telegraphMs: 340, attackCooldownMs: 880 },
+  ],
+  9: [
+    { state: 'phase_1', hpThresholdRatio: 1.0, moveSpeed: 4.0, telegraphMs: 550, attackCooldownMs: 1500 },
+    { state: 'phase_2', hpThresholdRatio: 0.65, moveSpeed: 5.2, telegraphMs: 430, attackCooldownMs: 1150 },
+    { state: 'enrage', hpThresholdRatio: 0.3, moveSpeed: 6.4, telegraphMs: 320, attackCooldownMs: 840 },
+  ],
 };
 
 export type LockOnStyle = 'beam' | 'orb';
@@ -53,12 +68,17 @@ export const LOCK_ON_STYLE: Record<StageId, LockOnStyle> = {
   4: 'orb',
   5: 'orb',
   6: 'beam',
+  7: 'orb',
+  8: 'orb',
+  9: 'orb',
 };
 
 export const MAX_STAGGER = 180;
 export const STAGGER_SECONDS = 2.6;
 export const STAGGER_PER_HIT = 14;
 export const PERFECT_DODGE_STAGGER = 32;
+/** For a perfect dodge of an arena pulse. */
+export const HAZARD_DODGE_STAGGER = 8;
 
 /** Damage multiplier against a staggered boss, by the player's archetype. */
 export const STAGGERED_DAMAGE: Record<ArchetypeTag, number> = { heavy: 1.95, mobility: 1.65, scan: 1.5 };

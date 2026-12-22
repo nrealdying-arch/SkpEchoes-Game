@@ -2,8 +2,13 @@ import { MAX_STAGGER, STAGGERED_DAMAGE } from '../config/bosses.config';
 import { getBossWeakness, type ArchetypeTag, type StageId } from '../config/monsters.config';
 import type { AudioChannel, SoundEngine } from '../audio';
 import type { ArchetypeStance } from '../game/archetypeStance';
+import type { ArenaGimmick } from '../game/arenaGimmick';
 import { getStaggeredDamage } from '../game/bossStateMachine';
 import type { CombatEffects, CombatPopup } from '../game/combatEffects';
+import type { ComboChain } from '../game/comboChain';
+import type { EchoBuffs } from '../game/echoBuffs';
+import type { WaveMobManager } from '../game/waveMobManager';
+import type { EchoBuffHit } from './echoBuffPanel';
 import type { Enemy } from '../types';
 
 const BAR_WIDTH = 440;
@@ -20,6 +25,15 @@ const SLIDER_H = 22;
 const RESET_W = 54;
 const SLIDER_W = (BAR_WIDTH - RESET_W - PILL_GAP * 2) / 2;
 const STATUS_Y = SLIDER_Y + SLIDER_H + 16;
+const ROW_H = 18;
+const COMBO_Y = STATUS_Y + 5;
+const CHIP_Y = COMBO_Y + ROW_H + 5;
+const CHIP_H = 22;
+const CHIP_GAP = 5;
+const ALL_CHIPS_W = 68;
+/** Always leaves room for all nine buffs, so chips don't move as more are unlocked. */
+const CHIP_W = (BAR_WIDTH - ALL_CHIPS_W - CHIP_GAP * 9) / 9;
+const ROW_GAP = 5;
 const SLIDERS: readonly { channel: AudioChannel; label: string; color: string }[] = [
   { channel: 'bgm', label: 'BGM', color: '#38bdf8' },
   { channel: 'sfx', label: 'SFX', color: '#facc15' },
@@ -28,11 +42,48 @@ const LABEL_FONT = '600 12px system-ui, sans-serif';
 
 export const ARCHETYPE_ORDER: readonly ArchetypeTag[] = ['heavy', 'mobility', 'scan'];
 
-const ARCHETYPE_ACCENT: Record<ArchetypeTag, string> = { heavy: '#f97316', mobility: '#38bdf8', scan: '#34d399' };
+export const ARCHETYPE_ACCENT: Record<ArchetypeTag, string> = { heavy: '#f97316', mobility: '#38bdf8', scan: '#34d399' };
+
+export interface BossHudData {
+  camX: number;
+  camY: number;
+  time: number;
+  effects: CombatEffects;
+  stance: ArchetypeStance;
+  audio: SoundEngine;
+  arena: ArenaGimmick;
+  combo: ComboChain;
+  buffs: EchoBuffs;
+  waveMobs: WaveMobManager;
+  /** On small screens the buffs show only on the pause screen, and the mob row becomes a short counter. */
+  compact: boolean;
+}
+
+/** Rows below the combo row, each placed under the ones that show. */
+function getRows({ buffs, arena, compact }: BossHudData) {
+  let y = COMBO_Y + ROW_H + ROW_GAP;
+  const place = (shown: boolean, height: number): number | null => {
+    if (!shown) return null;
+    const rowY = y;
+    y += height + ROW_GAP;
+    return rowY;
+  };
+  const showBuffs = !compact && buffs.entries.length > 0;
+  const chipY = place(showBuffs, CHIP_H);
+  const buffTotalY = place(showBuffs, ROW_H);
+  const zoneY = place(arena.config !== null, ROW_H);
+  const mobY = place(!compact, ROW_H);
+  return { chipY, buffTotalY, zoneY, mobY, bottom: y };
+}
+
+export function getBossHudBottom(data: BossHudData): number {
+  return getRows(data).bottom;
+}
 
 export type BossHudHit =
   | { kind: 'archetype'; archetype: ArchetypeTag }
   | { kind: 'slider'; channel: AudioChannel }
+  | EchoBuffHit
   | { kind: 'mute' }
   | { kind: 'reset' };
 
@@ -46,7 +97,7 @@ function getSliderX(channel: AudioChannel, viewW: number): number {
 }
 
 /** The boss HUD control at a point in view coordinates, if any. */
-export function hitTestBossHud(x: number, y: number, viewW: number): BossHudHit | null {
+export function hitTestBossHud(x: number, y: number, viewW: number, buffs: EchoBuffs, compact: boolean): BossHudHit | null {
   const muteX = getMuteX(viewW);
   if (x >= muteX - 8 && x <= muteX + MUTE_SIZE + 8 && y >= 0 && y <= BAR_Y + MUTE_SIZE + 8) return { kind: 'mute' };
   const left = getBarX(viewW);
@@ -56,6 +107,11 @@ export function hitTestBossHud(x: number, y: number, viewW: number): BossHudHit 
   if (y >= PILL_Y - TOUCH_MARGIN && y < rowSplit) {
     const index = Math.min(2, Math.floor((x - left) / (PILL_W + PILL_GAP)));
     return { kind: 'archetype', archetype: ARCHETYPE_ORDER[index] };
+  }
+  if (!compact && buffs.entries.length > 0 && y >= COMBO_Y && y <= CHIP_Y + CHIP_H + TOUCH_MARGIN) {
+    if (x >= left + BAR_WIDTH - ALL_CHIPS_W) return { kind: 'allBuffs' };
+    const entry = buffs.entries[Math.floor((x - left) / (CHIP_W + CHIP_GAP))];
+    return entry ? { kind: 'buff', stage: entry.stage } : null;
   }
   if (y >= rowSplit && y <= SLIDER_Y + SLIDER_H + TOUCH_MARGIN) {
     const index = Math.floor((x - left) / (SLIDER_W + PILL_GAP));
@@ -78,20 +134,22 @@ export function renderBossHud(
   ctx: CanvasRenderingContext2D,
   viewW: number,
   viewH: number,
-  camX: number,
-  camY: number,
-  time: number,
   boss: Enemy | undefined,
-  effects: CombatEffects,
-  stance: ArchetypeStance,
-  audio: SoundEngine
+  data: BossHudData
 ): void {
+  const { camX, camY, time, effects, stance, audio, arena, combo, buffs, waveMobs } = data;
   ctx.save();
   if (boss) {
     drawBars(ctx, viewW, time, boss);
     drawArchetypes(ctx, viewW, boss, stance);
     drawMuteButton(ctx, getMuteX(viewW), audio.muted);
     drawVolumeSliders(ctx, viewW, audio);
+    drawComboChain(ctx, viewW, combo);
+    const rows = getRows(data);
+    if (rows.chipY !== null) drawBuffChips(ctx, viewW, rows.chipY, buffs);
+    if (rows.buffTotalY !== null) drawBuffTotals(ctx, viewW, rows.buffTotalY, buffs);
+    if (rows.zoneY !== null) drawArenaBadges(ctx, viewW, rows.zoneY, stance, arena);
+    drawWaveMobs(ctx, viewW, rows.mobY, waveMobs);
   }
   for (const popup of effects.popups) drawPopup(ctx, popup, camX, camY);
   if (effects.flash > 0) drawEdgeFlash(ctx, viewW, viewH, effects.flash);
@@ -194,6 +252,167 @@ function drawArchetypes(ctx: CanvasRenderingContext2D, viewW: number, boss: Enem
     left,
     STATUS_Y
   );
+}
+
+/** The next hit of the scan, mobility, heavy combo and the time left to land it. */
+function drawComboChain(ctx: CanvasRenderingContext2D, viewW: number, combo: ComboChain): void {
+  const left = getBarX(viewW);
+  const primed = combo.step === 'primed';
+  const seconds = `(${combo.remainingSeconds.toFixed(1)}s)`;
+  const count = combo.finisherCount > 0 ? `  x${combo.finisherCount}` : '';
+
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+  ctx.fillRect(left, COMBO_Y, BAR_WIDTH, ROW_H);
+  if (combo.step !== 'idle') {
+    ctx.fillStyle = primed ? 'rgba(249, 115, 22, 0.4)' : 'rgba(52, 211, 153, 0.34)';
+    ctx.fillRect(left, COMBO_Y, BAR_WIDTH * combo.remainingRatio, ROW_H);
+  }
+
+  let color = 'rgba(148, 163, 184, 0.35)';
+  let text = `CHAIN: SCAN → MOBILITY → HEAVY${count}`;
+  if (combo.showFinisher) {
+    color = '#facc15';
+    text = `FINISHER +${combo.finisherBonusPercent}%${count}`;
+  } else if (primed) {
+    color = '#fb923c';
+    text = `CHAIN: SCAN ✓ → MOBILITY ✓ → HEAVY ${seconds}`;
+  } else if (combo.step === 'exposed') {
+    color = '#34d399';
+    text = `CHAIN: SCAN ✓ → MOBILITY ${seconds}`;
+  }
+  ctx.strokeStyle = color;
+  ctx.lineWidth = combo.showFinisher ? 1.8 : 1;
+  ctx.strokeRect(left, COMBO_Y, BAR_WIDTH, ROW_H);
+
+  ctx.textAlign = 'left';
+  ctx.font = '700 11px system-ui, sans-serif';
+  ctx.fillStyle = combo.showFinisher ? '#fef08a' : '#e2e8f0';
+  ctx.fillText(text, left + 8, COMBO_Y + 13);
+}
+
+/** One chip per unlocked boss buff, lit while equipped. The pause screen explains what each does. */
+function drawBuffChips(ctx: CanvasRenderingContext2D, viewW: number, chipY: number, buffs: EchoBuffs): void {
+  const left = getBarX(viewW);
+  const drawChip = (x: number, w: number, label: string, lit: boolean, accent: string, fill: string) => {
+    ctx.fillStyle = lit ? fill : 'rgba(15, 23, 42, 0.72)';
+    ctx.fillRect(x, chipY, w, CHIP_H);
+    ctx.lineWidth = lit ? 1.5 : 1;
+    ctx.strokeStyle = lit ? accent : 'rgba(148, 163, 184, 0.45)';
+    ctx.strokeRect(x, chipY, w, CHIP_H);
+    ctx.fillStyle = lit ? '#f8fafc' : '#94a3b8';
+    ctx.fillText(label, x + w / 2, chipY + 15);
+  };
+
+  ctx.textAlign = 'center';
+  ctx.font = '700 11px system-ui, sans-serif';
+  buffs.entries.forEach((entry, i) => {
+    drawChip(left + i * (CHIP_W + CHIP_GAP), CHIP_W, `B${entry.stage}`, entry.equipped, '#38bdf8', 'rgba(14, 74, 110, 0.85)');
+  });
+  const all = buffs.allEquipped;
+  drawChip(left + BAR_WIDTH - ALL_CHIPS_W, ALL_CHIPS_W, all ? 'ALL OFF' : 'ALL ON', all, '#facc15', 'rgba(94, 74, 12, 0.85)');
+}
+
+/** What the equipped buffs add up to. */
+function drawBuffTotals(ctx: CanvasRenderingContext2D, viewW: number, y: number, buffs: EchoBuffs): void {
+  const left = getBarX(viewW);
+  const m = buffs.modifiers;
+  const equipped = buffs.entries.filter((entry) => entry.equipped).length;
+  const percent = (value: number) => `${Math.round(value * 100)}%`;
+  const parts = [
+    `${equipped}/${buffs.entries.length} ON`,
+    m.switchCooldownReduction && `CD -${percent(m.switchCooldownReduction)}`,
+    m.scanStepSeconds && `EXP +${m.scanStepSeconds.toFixed(1)}s`,
+    m.hazardDamageReduction && `HZD -${percent(m.hazardDamageReduction)}`,
+    m.finisherDamage && `FIN +${percent(m.finisherDamage)}`,
+    m.scanStagger && `SCN +${m.scanStagger.toFixed(2)}`,
+    m.zoneStagger && `RES +${m.zoneStagger.toFixed(2)}`,
+    m.dodgeStagger && `STG +${m.dodgeStagger}`,
+  ];
+
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
+  ctx.fillRect(left, y, BAR_WIDTH, ROW_H);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = equipped > 0 ? 'rgba(56, 189, 248, 0.45)' : 'rgba(100, 116, 139, 0.35)';
+  ctx.strokeRect(left, y, BAR_WIDTH, ROW_H);
+  ctx.textAlign = 'left';
+  ctx.font = '600 10px system-ui, sans-serif';
+  ctx.fillStyle = equipped > 0 ? '#bae6fd' : '#94a3b8';
+  ctx.fillText(`BUFFS [B]: ${parts.filter(Boolean).join(' • ')}`, left + 8, y + 13, BAR_WIDTH - 16);
+}
+
+/** Mobs left in the boss's wave. Without a row of its own it is a short counter beside the stagger status. */
+function drawWaveMobs(ctx: CanvasRenderingContext2D, viewW: number, y: number | null, waveMobs: WaveMobManager): void {
+  const left = getBarX(viewW);
+  const { aliveCount, queuedCount, defeated } = waveMobs;
+  const cleared = aliveCount + queuedCount === 0 && defeated > 0;
+  ctx.font = '700 11px system-ui, sans-serif';
+
+  if (y === null) {
+    ctx.textAlign = 'right';
+    ctx.fillStyle = cleared ? '#a7f3d0' : '#e2e8f0';
+    ctx.fillText(cleared ? 'MOBS CLEARED' : `MOBS ${aliveCount + queuedCount}`, left + BAR_WIDTH, STATUS_Y);
+    return;
+  }
+
+  ctx.fillStyle = cleared ? 'rgba(6, 60, 46, 0.82)' : 'rgba(15, 23, 42, 0.78)';
+  ctx.fillRect(left, y, BAR_WIDTH, ROW_H);
+  ctx.lineWidth = cleared ? 1.5 : 1;
+  ctx.strokeStyle = cleared ? '#34d399' : 'rgba(148, 163, 184, 0.4)';
+  ctx.strokeRect(left, y, BAR_WIDTH, ROW_H);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = cleared ? '#a7f3d0' : '#e2e8f0';
+  ctx.fillText(cleared ? 'WAVE MOBS: CLEARED' : `MOBS: ${aliveCount} ALIVE (+${queuedCount} QUEUE)`, left + 8, y + 13);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#facc15';
+  ctx.fillText(`DEFEATED: ${defeated}`, left + BAR_WIDTH - 8, y + 13);
+}
+
+/** The arena zone with the player's current stagger bonus, and a banner after dodging its pulse. */
+function drawArenaBadges(
+  ctx: CanvasRenderingContext2D,
+  viewW: number,
+  y: number,
+  stance: ArchetypeStance,
+  arena: ArenaGimmick
+): void {
+  if (!arena.config) return;
+  const left = getBarX(viewW);
+  const bonus = arena.getStaggerBonus(stance.active);
+  const boosted = bonus > 1;
+  const banner = arena.dodgeBanner;
+  const bannerText = banner?.stagger ? `HAZARD DODGED +${banner.stagger} STG` : 'HAZARD DODGED';
+
+  ctx.save();
+  ctx.textAlign = 'left';
+  ctx.font = '700 11px system-ui, sans-serif';
+  const bannerW = banner ? ctx.measureText(bannerText).width + 20 : 0;
+  const maxW = BAR_WIDTH - (banner ? bannerW + 8 : 0);
+  const status = `${arena.playerInside ? 'RESONANCE' : 'SCAN'} STAGGER +${Math.round((bonus - 1) * 100)}%`;
+  const fullText = boosted ? `${status} • ${arena.config.zoneLabel}` : `ZONE: ${arena.config.zoneLabel}`;
+  const text = boosted && ctx.measureText(fullText).width + 18 > maxW ? status : fullText;
+  const width = ctx.measureText(text).width + 18;
+
+  ctx.fillStyle = arena.playerInside
+    ? 'rgba(6, 60, 46, 0.82)'
+    : boosted
+      ? 'rgba(12, 50, 74, 0.82)'
+      : 'rgba(15, 23, 42, 0.72)';
+  ctx.fillRect(left, y, width, ROW_H);
+  ctx.lineWidth = boosted ? 1.6 : 1;
+  ctx.strokeStyle = arena.playerInside ? '#34d399' : boosted ? '#38bdf8' : 'rgba(148, 163, 184, 0.4)';
+  ctx.strokeRect(left, y, width, ROW_H);
+  ctx.fillStyle = arena.playerInside ? '#a7f3d0' : boosted ? '#bae6fd' : '#cbd5e1';
+  ctx.fillText(text, left + 9, y + 13);
+
+  if (banner) {
+    const x = left + BAR_WIDTH - bannerW;
+    ctx.globalAlpha = Math.min(1, banner.timer * 1.6);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(x, y, bannerW, ROW_H);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillText(bannerText, x + 10, y + 13);
+  }
+  ctx.restore();
 }
 
 function drawMuteButton(ctx: CanvasRenderingContext2D, x: number, muted: boolean): void {

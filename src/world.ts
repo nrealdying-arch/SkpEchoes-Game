@@ -5,7 +5,7 @@ export function createWorld(): Record<ZoneId, ZoneData> {
   const zone1: ZoneData = {
     id: 'zone1',
     name: 'Twilight Gate & Shrine Courtyard',
-    subtitle: 'Stage 1 / 6  •  Suankularb Entrance',
+    subtitle: 'Stage 1 / 9  •  Suankularb Entrance',
     width: 2850,
     height: 760,
     bgKey: 'bg_zone1',
@@ -107,7 +107,7 @@ export function createWorld(): Record<ZoneId, ZoneData> {
   const zone2: ZoneData = {
     id: 'zone2',
     name: 'Whispering Corridors & Discipline Wing',
-    subtitle: 'Stage 2 / 6  •  Second Floor Hallways',
+    subtitle: 'Stage 2 / 9  •  Second Floor Hallways',
     width: 3150,
     height: 820,
     bgKey: 'bg_zone2',
@@ -226,7 +226,7 @@ export function createWorld(): Record<ZoneId, ZoneData> {
   const zone3: ZoneData = {
     id: 'zone3',
     name: 'Shattered Upper Wing & Rooftop',
-    subtitle: 'Stage 3 / 6  •  Sanctuary of Silence',
+    subtitle: 'Stage 3 / 9  •  Sanctuary of Silence',
     width: 2620,
     height: 760,
     bgKey: 'bg_zone3',
@@ -319,7 +319,7 @@ export function createWorld(): Record<ZoneId, ZoneData> {
   const zone4: ZoneData = {
     id: 'zone4',
     name: 'Flooded Library & Archive Halls',
-    subtitle: 'Stage 4 / 6  •  Sunken Knowledge Wing',
+    subtitle: 'Stage 4 / 9  •  Sunken Knowledge Wing',
     width: 2800,
     height: 780,
     bgKey: 'bg_zone4',
@@ -421,7 +421,7 @@ export function createWorld(): Record<ZoneId, ZoneData> {
   const zone5: ZoneData = {
     id: 'zone5',
     name: 'Clocktower Ascent & Bell Foundry',
-    subtitle: 'Stage 5 / 6  •  Belfry of Twilight',
+    subtitle: 'Stage 5 / 9  •  Belfry of Twilight',
     width: 2850,
     height: 780,
     bgKey: 'bg_zone5',
@@ -518,11 +518,11 @@ export function createWorld(): Record<ZoneId, ZoneData> {
     ],
   };
 
-  // ZONE 6: Astral Sanctuary of the Fallen School — Final Boss 6: Sovereign of the Eclipse
+  // ZONE 6: Astral Sanctuary of the Fallen School — Boss 6: Sovereign of the Eclipse
   const zone6: ZoneData = {
     id: 'zone6',
     name: 'Astral Sanctuary of the Eclipse',
-    subtitle: 'Stage 6 / 6  •  Final Summit',
+    subtitle: 'Stage 6 / 9  •  Eclipse Summit',
     width: 2400,
     height: 760,
     bgKey: 'bg_zone6',
@@ -533,7 +533,7 @@ export function createWorld(): Record<ZoneId, ZoneData> {
       { x: 0, y: 630, w: 620, h: 150, kind: 'roof', mossy: true },
       { x: 800, y: 630, w: 1600, h: 150, kind: 'roof', mossy: true },
 
-      // Final Boss grand arena platforms
+      // Boss grand arena platforms
       { x: 1120, y: 495, w: 185, h: 22, kind: 'oneway', mossy: true },
       { x: 1510, y: 410, w: 220, h: 22, kind: 'oneway', mossy: true },
       { x: 1920, y: 495, w: 185, h: 22, kind: 'oneway', mossy: true },
@@ -579,6 +579,17 @@ export function createWorld(): Record<ZoneId, ZoneData> {
         spawnY: 625,
         label: 'Return to Stage 5',
       },
+      {
+        x: 2285,
+        y: 485,
+        w: 95,
+        h: 145,
+        targetZone: 'zone7',
+        spawnX: 115,
+        spawnY: 630,
+        label: 'Stage 7: Parcel & PR Room',
+        requiresBossDefeated: true,
+      },
     ],
     enemySpawns: [
       {
@@ -598,5 +609,264 @@ export function createWorld(): Record<ZoneId, ZoneData> {
     ],
   };
 
-  return { zone1, zone2, zone3, zone4, zone5, zone6 };
+  // ZONE 7: Parcel & PR Room — Boss 7: Parcel Warden
+  const zone7: ZoneData = {
+    id: 'zone7',
+    name: 'Parcel & PR Room',
+    subtitle: 'Stage 7 / 9  •  The Undelivered Wing',
+    width: 2900,
+    height: 780,
+    bgKey: 'bg_zone7',
+    ambientDarkness: 0.7,
+    ambientTint: [6, 20, 26],
+    groundY: 640,
+    platforms: [
+      { x: 0, y: 640, w: 640, h: 150, kind: 'corridor', mossy: true },
+      { x: 810, y: 640, w: 560, h: 150, kind: 'corridor', mossy: true },
+      { x: 1530, y: 640, w: 1370, h: 150, kind: 'corridor', mossy: true },
+
+      // Sorting shelves
+      { x: 400, y: 525, w: 190, h: 24, kind: 'oneway' },
+      { x: 640, y: 420, w: 220, h: 24, kind: 'oneway' },
+      { x: 960, y: 510, w: 200, h: 24, kind: 'oneway' },
+      { x: 1230, y: 405, w: 220, h: 24, kind: 'oneway' },
+
+      // Boss arena ledges
+      { x: 1900, y: 505, w: 180, h: 22, kind: 'oneway' },
+      { x: 2280, y: 505, w: 180, h: 22, kind: 'oneway' },
+
+      { x: -40, y: 0, w: 40, h: 780, kind: 'corridor' },
+      { x: 2895, y: 0, w: 40, h: 780, kind: 'corridor' },
+    ],
+    shrines: [{ id: 'shrine_parcel', x: 300, y: 640, name: 'Lost Parcel Shrine', lit: false }],
+    glyphs: [
+      {
+        id: 'glyph_parcel',
+        x: 1340,
+        y: 355,
+        title: 'Echo of the Unclaimed Parcel',
+        lore: '“Strike from the glowing floor and the Warden buckles sooner—but step clear before the floor answers.”',
+        revealed: false,
+        collected: false,
+      },
+    ],
+    barriers: [],
+    relics: [],
+    props: [
+      { type: 'prop_lamp', x: 170, y: 640, scale: 0.9 },
+      { type: 'prop_desk', x: 500, y: 640, scale: 0.72 },
+      { type: 'prop_desk', x: 1130, y: 640, scale: 0.72, flip: true },
+      { type: 'prop_lamp', x: 1600, y: 640, scale: 0.92 },
+      { type: 'prop_lamp', x: 2740, y: 640, scale: 0.92 },
+    ],
+    portals: [
+      {
+        x: 10,
+        y: 495,
+        w: 75,
+        h: 145,
+        targetZone: 'zone6',
+        spawnX: 2220,
+        spawnY: 615,
+        label: 'Return to Stage 6',
+      },
+      {
+        x: 2785,
+        y: 495,
+        w: 95,
+        h: 145,
+        targetZone: 'zone8',
+        spawnX: 115,
+        spawnY: 430,
+        label: 'Stage 8: Building 21 Auditorium',
+        requiresBossDefeated: true,
+      },
+    ],
+    enemySpawns: [
+      { id: 'z7_husk_1', type: 'husk', x: 1000, y: 640, patrolMinX: 840, patrolMaxX: 1290 },
+      { id: 'z7_wraith_1', type: 'wraith', x: 760, y: 330, patrolMinX: 580, patrolMaxX: 980 },
+      { id: 'z7_husk_2', type: 'husk', x: 1240, y: 640, patrolMinX: 1000, patrolMaxX: 1300 },
+      {
+        id: 'boss_parcel_warden',
+        type: 'boss',
+        x: 2420,
+        y: 640,
+        patrolMinX: 1640,
+        patrolMaxX: 2720,
+        bossName: 'PARCEL WARDEN',
+        bossHp: 46,
+        bossVariant: 7,
+        bossSpriteKey: 'boss_7',
+        triggerX: 1690,
+      },
+    ],
+  };
+
+  // ZONE 8: Building 21 Auditorium — Boss 8: Auditorium Architect
+  const zone8: ZoneData = {
+    id: 'zone8',
+    name: 'Building 21 Auditorium',
+    subtitle: 'Stage 8 / 9  •  The Hall That Still Listens',
+    width: 3020,
+    height: 780,
+    bgKey: 'bg_zone8',
+    ambientDarkness: 0.7,
+    ambientTint: [8, 12, 38],
+    groundY: 640,
+    platforms: [
+      // The seating slopes down to the stage floor
+      { x: 0, y: 440, w: 460, h: 350, kind: 'corridor' },
+      { x: 460, y: 490, w: 300, h: 300, kind: 'corridor' },
+      { x: 760, y: 540, w: 300, h: 250, kind: 'corridor' },
+      { x: 1060, y: 590, w: 300, h: 200, kind: 'corridor' },
+      { x: 1360, y: 640, w: 1660, h: 150, kind: 'corridor' },
+
+      // Balconies
+      { x: 520, y: 365, w: 200, h: 24, kind: 'oneway' },
+      { x: 800, y: 300, w: 210, h: 24, kind: 'oneway' },
+      { x: 1100, y: 400, w: 200, h: 24, kind: 'oneway' },
+
+      // Boss arena lighting rigs
+      { x: 1840, y: 505, w: 185, h: 22, kind: 'oneway' },
+      { x: 2110, y: 410, w: 185, h: 22, kind: 'oneway' },
+      { x: 2380, y: 505, w: 185, h: 22, kind: 'oneway' },
+
+      { x: -40, y: 0, w: 40, h: 780, kind: 'corridor' },
+      { x: 3015, y: 0, w: 40, h: 780, kind: 'corridor' },
+    ],
+    shrines: [{ id: 'shrine_auditorium', x: 290, y: 440, name: 'Back Row Shrine', lit: false }],
+    glyphs: [
+      {
+        id: 'glyph_auditorium',
+        x: 905,
+        y: 245,
+        title: 'Echo of the Last Rehearsal',
+        lore: '“Every seat faced the stage, so every whisper rolled downhill. The Architect kept them all.”',
+        revealed: false,
+        collected: false,
+      },
+    ],
+    barriers: [],
+    relics: [],
+    props: [
+      { type: 'prop_lamp', x: 170, y: 440, scale: 0.9 },
+      { type: 'prop_lamp', x: 1160, y: 590, scale: 0.9 },
+      { type: 'prop_lamp', x: 1500, y: 640, scale: 0.92 },
+      { type: 'prop_lamp', x: 2860, y: 640, scale: 0.92 },
+    ],
+    portals: [
+      {
+        x: 10,
+        y: 295,
+        w: 75,
+        h: 145,
+        targetZone: 'zone7',
+        spawnX: 2690,
+        spawnY: 625,
+        label: 'Return to Stage 7',
+      },
+      {
+        x: 2905,
+        y: 495,
+        w: 95,
+        h: 145,
+        targetZone: 'zone9',
+        spawnX: 115,
+        spawnY: 620,
+        label: 'Stage 9: Flagpole Crown',
+        requiresBossDefeated: true,
+      },
+    ],
+    enemySpawns: [
+      { id: 'z8_husk_1', type: 'husk', x: 900, y: 540, patrolMinX: 775, patrolMaxX: 985 },
+      { id: 'z8_wraith_1', type: 'wraith', x: 700, y: 270, patrolMinX: 520, patrolMaxX: 880 },
+      { id: 'z8_wraith_2', type: 'wraith', x: 1220, y: 310, patrolMinX: 1040, patrolMaxX: 1400 },
+      {
+        id: 'boss_auditorium_architect',
+        type: 'boss',
+        x: 2480,
+        y: 640,
+        patrolMinX: 1560,
+        patrolMaxX: 2840,
+        bossName: 'AUDITORIUM ARCHITECT',
+        bossHp: 52,
+        bossVariant: 8,
+        bossSpriteKey: 'boss_8',
+        triggerX: 1610,
+      },
+    ],
+  };
+
+  // ZONE 9: Flagpole Crown — Final Boss 9: Flagship Sovereign
+  const zone9: ZoneData = {
+    id: 'zone9',
+    name: 'Flagpole Crown',
+    subtitle: 'Stage 9 / 9  •  The Last Assembly',
+    width: 2560,
+    height: 760,
+    bgKey: 'bg_zone9',
+    ambientDarkness: 0.66,
+    ambientTint: [28, 12, 26],
+    groundY: 630,
+    platforms: [
+      { x: 0, y: 630, w: 560, h: 150, kind: 'stone', mossy: true },
+      { x: 730, y: 630, w: 1830, h: 150, kind: 'stone', mossy: true },
+
+      // Final Boss grand arena platforms
+      { x: 1150, y: 495, w: 185, h: 22, kind: 'oneway', mossy: true },
+      { x: 1515, y: 410, w: 210, h: 22, kind: 'oneway', mossy: true },
+      { x: 1905, y: 495, w: 185, h: 22, kind: 'oneway', mossy: true },
+
+      { x: -40, y: 0, w: 40, h: 760, kind: 'stone' },
+      { x: 2555, y: 0, w: 40, h: 760, kind: 'stone' },
+    ],
+    shrines: [{ id: 'shrine_flagpole', x: 360, y: 630, name: 'Assembly Yard Shrine', lit: false }],
+    glyphs: [
+      {
+        id: 'glyph_flagpole',
+        x: 1620,
+        y: 355,
+        title: 'Echo of the Morning Assembly',
+        lore: '“Raise the rose and sky-blue once more, and every voice in the yard will answer.”',
+        revealed: true,
+        collected: false,
+      },
+    ],
+    barriers: [],
+    relics: [],
+    props: [
+      { type: 'prop_lamp', x: 200, y: 630, scale: 0.95 },
+      { type: 'prop_lamp', x: 850, y: 630, scale: 0.95 },
+      { type: 'prop_lamp', x: 2440, y: 630, scale: 0.95 },
+    ],
+    portals: [
+      {
+        x: 10,
+        y: 485,
+        w: 75,
+        h: 145,
+        targetZone: 'zone8',
+        spawnX: 2810,
+        spawnY: 625,
+        label: 'Return to Stage 8',
+      },
+    ],
+    enemySpawns: [
+      {
+        id: 'boss_flagship_sovereign',
+        type: 'boss',
+        x: 2060,
+        y: 630,
+        patrolMinX: 900,
+        patrolMaxX: 2340,
+        bossName: 'FLAGSHIP SOVEREIGN',
+        bossHp: 60,
+        bossVariant: 9,
+        bossSpriteKey: 'boss_9',
+        triggerX: 960,
+      },
+    ],
+  };
+
+  return { zone1, zone2, zone3, zone4, zone5, zone6, zone7, zone8, zone9 };
 }

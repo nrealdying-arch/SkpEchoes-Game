@@ -2,7 +2,7 @@ import type { Enemy, EnemySpawn } from '../types';
 
 export type MonsterKind = 'mob' | 'boss';
 export type ArchetypeTag = 'mobility' | 'scan' | 'heavy';
-export type StageId = 1 | 2 | 3 | 4 | 5 | 6;
+export type StageId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 export type ClipName = 'idle' | 'telegraph' | 'attack' | 'stagger';
 
 export interface SocketOffsets {
@@ -37,7 +37,7 @@ export interface MonsterAssetSpec {
   sockets?: SocketOffsets;
   /** Multiplies view.height. */
   defaultScale: number;
-  /** The player archetype that deals bonus damage while this boss is staggered. No effect on mobs yet. */
+  /** The player archetype that deals bonus damage while this boss is staggered. Wave mobs use STAGE_MOB_ROSTER instead. */
   archetypeWeakness?: ArchetypeTag;
   expectedClips: readonly ClipName[];
   view: ModelView;
@@ -82,7 +82,7 @@ export const MONSTER_SPECS = {
     view: { height: 96, frame: 220, yaw: 40, hover: 3 },
   },
 
-  // ====== Bosses (ด่าน 1-6) ======
+  // ====== Bosses (ด่าน 1-9) ======
   boss_1_echo_warden: {
     id: 'boss_1_echo_warden',
     name: 'Echo Warden',
@@ -155,6 +155,40 @@ export const MONSTER_SPECS = {
     expectedClips: BOSS_CLIPS,
     view: BOSS_VIEW,
   },
+  boss_7_parcel_warden: {
+    id: 'boss_7_parcel_warden',
+    name: 'Parcel Warden',
+    kind: 'boss',
+    stageId: 7,
+    file: 'boss_7_parcel_warden.glb',
+    sockets: { ground: [0, 0, 0], core: [0, 0, 1.75] },
+    defaultScale: 1,
+    expectedClips: BOSS_CLIPS,
+    view: BOSS_VIEW,
+  },
+  boss_8_auditorium_architect: {
+    id: 'boss_8_auditorium_architect',
+    name: 'Auditorium Architect',
+    kind: 'boss',
+    stageId: 8,
+    file: 'boss_8_auditorium_architect.glb',
+    sockets: { ground: [0, 0, 0], core: [0, 0, 2.05] },
+    defaultScale: 1,
+    expectedClips: BOSS_CLIPS,
+    // Its height includes the outer ring, so the body needs more room to match the other bosses
+    view: { ...BOSS_VIEW, height: 300, frame: 500 },
+  },
+  boss_9_flagship_sovereign: {
+    id: 'boss_9_flagship_sovereign',
+    name: 'Flagship Sovereign',
+    kind: 'boss',
+    stageId: 9,
+    file: 'boss_9_flagship_sovereign.glb',
+    sockets: { ground: [0, 0, 0], core: [0, 0, 2.65] },
+    defaultScale: 1,
+    expectedClips: BOSS_CLIPS,
+    view: BOSS_VIEW,
+  },
 } as const satisfies Record<string, MonsterAssetSpec>;
 
 export type MonsterId = keyof typeof MONSTER_SPECS;
@@ -168,10 +202,119 @@ export const BOSS_MONSTER_BY_STAGE: Record<StageId, MonsterId> = {
   4: 'boss_4_stairwell_stalker',
   5: 'boss_5_archivist_zero',
   6: 'boss_6_dean_of_echoes',
+  7: 'boss_7_parcel_warden',
+  8: 'boss_8_auditorium_architect',
+  9: 'boss_9_flagship_sovereign',
+};
+
+export interface StageMobSpawnSpec {
+  mobId: Extract<MonsterId, `mob_${string}`>;
+  variantName: string;
+  count: number;
+  /** The player archetype that deals bonus damage to it. */
+  counterArchetype: ArchetypeTag;
+  /** The behaviour planned for it. Not built yet: it acts like the stage's other mobs. */
+  roleNote: string;
+  /** Canvas filter that sets it apart from the other variants of the same model. */
+  tint: string;
+}
+
+/** The mobs that join each stage's boss fight. */
+export const STAGE_MOB_ROSTER: Record<StageId, readonly StageMobSpawnSpec[]> = {
+  1: [
+    {
+      mobId: 'mob_chalk_skitter',
+      variantName: 'Echo Hopper',
+      count: 3,
+      counterArchetype: 'mobility',
+      roleNote: 'กระโดดตัดจังหวะคลื่นโดม',
+      tint: 'hue-rotate(35deg)',
+    },
+  ],
+  2: [
+    {
+      mobId: 'mob_bell_wisp',
+      variantName: 'Tray Skirmisher',
+      count: 3,
+      counterArchetype: 'scan',
+      roleNote: 'ชี้เป้าออร์บแผงโรงอาหาร',
+      tint: 'hue-rotate(110deg) saturate(1.3)',
+    },
+  ],
+  3: [
+    {
+      mobId: 'mob_bell_wisp',
+      variantName: 'Packet Crawler',
+      count: 4,
+      counterArchetype: 'scan',
+      roleNote: 'เดินตามกริดห้องคอมฯ',
+      tint: 'hue-rotate(-70deg) saturate(1.4)',
+    },
+  ],
+  4: [
+    {
+      mobId: 'mob_chalk_skitter',
+      variantName: 'Banister Lurker',
+      count: 3,
+      counterArchetype: 'mobility',
+      roleNote: 'ดักซุ่มทางเชื่อมบันได',
+      tint: 'hue-rotate(150deg) brightness(0.9)',
+    },
+  ],
+  5: [
+    {
+      mobId: 'mob_locker_brute',
+      variantName: 'Ledger Golem',
+      count: 2,
+      counterArchetype: 'heavy',
+      roleNote: 'โล่เอกสารต้องใช้ burst',
+      tint: 'sepia(0.6) saturate(1.5)',
+    },
+  ],
+  6: [
+    {
+      mobId: 'mob_locker_brute',
+      variantName: 'Podium Sentinel',
+      count: 3,
+      counterArchetype: 'heavy',
+      roleNote: 'คุมจังหวะโถงหลัก',
+      tint: 'hue-rotate(60deg) brightness(1.1)',
+    },
+  ],
+  7: [
+    {
+      mobId: 'mob_bell_wisp',
+      variantName: 'Decoy Crate Mimic',
+      count: 3,
+      counterArchetype: 'scan',
+      roleNote: 'กล่องพัสดุลวงตาในห้องรับพัสดุ',
+      tint: 'sepia(0.75) saturate(1.8)',
+    },
+  ],
+  8: [
+    {
+      mobId: 'mob_chalk_skitter',
+      variantName: 'Tier Resonator',
+      count: 4,
+      counterArchetype: 'mobility',
+      roleNote: 'คลื่นตามพื้นลาดเอียงอาคาร 21',
+      tint: 'hue-rotate(-60deg) saturate(1.4)',
+    },
+  ],
+  9: [
+    {
+      mobId: 'mob_locker_brute',
+      variantName: 'Halyard Warden',
+      count: 3,
+      counterArchetype: 'heavy',
+      roleNote: 'ตัวซัพพอร์ตเกราะก่อนบอสใหญ่',
+      tint: 'hue-rotate(-40deg) saturate(1.5) brightness(1.1)',
+    },
+  ],
 };
 
 /** Walking mobs that look like the Locker Brute; the other walkers are Chalk Skitters. Looks only, same stats. */
-const LOCKER_BRUTE_SPAWNS = new Set(['z2_husk_2', 'z4_husk_1', 'z5_husk_1']);
+const LOCKER_BRUTE_SPAWNS = new Set(['z2_husk_2', 'z4_husk_1', 'z5_husk_1', 'z7_husk_2', 'z8_husk_1']);
 
 /** The previous stage 1 boss model, shown until the Echo Warden model is added. */
 const GATEKEEPER: MonsterAssetSpec = {
@@ -187,10 +330,11 @@ const GATEKEEPER: MonsterAssetSpec = {
 
 const availableFiles = new Set(__ENEMY_MODEL_FILES__);
 
-type EnemyRef = Pick<Enemy | EnemySpawn, 'id' | 'type' | 'bossVariant'>;
+type EnemyRef = Pick<Enemy | EnemySpawn, 'id' | 'type' | 'bossVariant' | 'wave'>;
 
 function getMonsterSpec(enemy: EnemyRef): MonsterAssetSpec {
   if (enemy.type === 'boss') return MONSTER_SPECS[BOSS_MONSTER_BY_STAGE[(enemy.bossVariant ?? 3) as StageId]];
+  if (enemy.wave) return MONSTER_SPECS[enemy.wave.mobId];
   if (enemy.type === 'wraith') return MONSTER_SPECS.mob_bell_wisp;
   return LOCKER_BRUTE_SPAWNS.has(enemy.id) ? MONSTER_SPECS.mob_locker_brute : MONSTER_SPECS.mob_chalk_skitter;
 }
@@ -203,6 +347,11 @@ export function getEnemyModelSpec(enemy: EnemyRef): MonsterAssetSpec | undefined
   return undefined;
 }
 
+/** Models of the mobs that join a stage's boss fight. */
+export function getWaveModelFiles(stage: StageId): string[] {
+  return STAGE_MOB_ROSTER[stage].map(({ mobId }) => MONSTER_SPECS[mobId].file).filter((file) => availableFiles.has(file));
+}
+
 export function getBossWeakness(stage: StageId): ArchetypeTag | undefined {
   const spec: MonsterAssetSpec = MONSTER_SPECS[BOSS_MONSTER_BY_STAGE[stage]];
   return spec.archetypeWeakness;
@@ -213,3 +362,59 @@ export function getBossDisplayName(spawn: EnemySpawn): string {
   const spec = getMonsterSpec(spawn);
   return availableFiles.has(spec.file) ? spec.name.toUpperCase() : (spawn.bossName ?? 'THE WARDEN OF SILENCE');
 }
+
+export type ArenaGimmickType = 'parcel_decoy_scan' | 'auditorium_slope_wave' | 'flagship_sovereign_storm';
+
+/**
+ * A resonance zone around the middle of a boss arena: an inner area plus an outer band.
+ * Hits on the boss from inside it add more stagger, but it also pulses and hurts at a fixed interval.
+ */
+export interface StageArenaGimmick {
+  gimmickType: ArenaGimmickType;
+  zoneLabel: string;
+  /** Distance in metres from the arena centre to the middle of the outer band. */
+  zoneRadius: number;
+  /** Half the width of the outer band, in metres. */
+  bandHalfWidth: number;
+  /** Multiplies the stagger the player adds while standing in the zone. */
+  resonanceStaggerBonus: number;
+  /** Multiplies it again while the player uses the scan archetype, anywhere in the arena. */
+  scanRevealMultiplier: number;
+  hazardIntervalSec: number;
+  /** HP the pulse costs before buffs. */
+  hazardDamage: number;
+}
+
+/** Stages without an entry have no arena gimmick. The bonuses and intervals are starting values to tune. */
+export const STAGE_ARENA_GIMMICKS: Partial<Record<StageId, StageArenaGimmick>> = {
+  7: {
+    gimmickType: 'parcel_decoy_scan',
+    zoneLabel: 'Parcel & PR Room',
+    zoneRadius: 6.0,
+    bandHalfWidth: 1.35,
+    resonanceStaggerBonus: 1.25,
+    scanRevealMultiplier: 1.15,
+    hazardIntervalSec: 8,
+    hazardDamage: 14,
+  },
+  8: {
+    gimmickType: 'auditorium_slope_wave',
+    zoneLabel: 'Building 21 Auditorium',
+    zoneRadius: 7.2,
+    bandHalfWidth: 1.35,
+    resonanceStaggerBonus: 1.3,
+    scanRevealMultiplier: 1.15,
+    hazardIntervalSec: 7.5,
+    hazardDamage: 14,
+  },
+  9: {
+    gimmickType: 'flagship_sovereign_storm',
+    zoneLabel: 'Flagpole Crown',
+    zoneRadius: 8.2,
+    bandHalfWidth: 2.1,
+    resonanceStaggerBonus: 1.35,
+    scanRevealMultiplier: 1.15,
+    hazardIntervalSec: 6.5,
+    hazardDamage: 14,
+  },
+};

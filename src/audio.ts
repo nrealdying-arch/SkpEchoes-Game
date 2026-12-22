@@ -1,6 +1,7 @@
 // Procedural Web Audio API soundscape & indie game SFX synthesizer
 
 import type { ArchetypeTag } from './config/monsters.config';
+import { readPreference, savePreference } from './preferences';
 
 const SOUND_PREF_STORAGE_KEY = 'skp_echoes_hud_sound_enabled';
 const VOLUME_PREF_STORAGE_KEY = 'skp_echoes_audio_volumes_v1';
@@ -16,22 +17,6 @@ const ARCHETYPE_TONE: Record<ArchetypeTag, readonly [number, number]> = {
   mobility: [440, 660],
   scan: [523.25, 783.99],
 };
-
-function readPreference(key: string): unknown {
-  try {
-    return JSON.parse(localStorage.getItem(key) ?? 'null');
-  } catch {
-    return null; // storage can be blocked, or hold something unreadable
-  }
-}
-
-function savePreference(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // the choice still holds for this visit
-  }
-}
 
 function loadVolumes(): AudioVolumes {
   const saved = readPreference(VOLUME_PREF_STORAGE_KEY) as Partial<AudioVolumes> | null;
@@ -125,9 +110,22 @@ export class SoundEngine {
     this.playSweep('sawtooth', 210, 135, 0.09, 0.11, 0.11);
   }
 
-  private playSweep(type: OscillatorType, from: number, to: number, sweep: number, peak: number, length: number): void {
+  public playHazardDodged(): void {
+    this.playSweep('triangle', 660, 990, 0.075, 0.17, 0.12);
+    this.playSweep('sine', 1174.66, 1174.66, 0.01, 0.13, 0.115, 0.065);
+  }
+
+  private playSweep(
+    type: OscillatorType,
+    from: number,
+    to: number,
+    sweep: number,
+    peak: number,
+    length: number,
+    delay = 0
+  ): void {
     if (!this.ctx || !this.channelGains || this.muted) return;
-    const now = this.ctx.currentTime;
+    const now = this.ctx.currentTime + delay;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = type;

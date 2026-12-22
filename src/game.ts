@@ -1,8 +1,25 @@
 import { GameAssets, loadAllAssets } from './assets';
 import { SoundEngine, type AudioChannel } from './audio';
-import { CHARACTER_ARCHETYPE, LOCK_ON_STYLE, PERFECT_DODGE_STAGGER, STAGGER_PER_HIT } from './config/bosses.config';
+import {
+  AEGIS_PULSE_HEAL,
+  PLAYER_DAMAGE,
+  WAVE_COUNTER_MULTIPLIER,
+  WAVE_DEFEAT_STAGGER,
+  WAVE_MOB_HP,
+  WAVE_SPLASH_FINISHER_MULTIPLIER,
+  WAVE_SPLASH_RADIUS,
+  WAVE_SPLASH_RATIO,
+} from './config/damage.config';
+import {
+  CHARACTER_ARCHETYPE,
+  HAZARD_DODGE_STAGGER,
+  LOCK_ON_STYLE,
+  PERFECT_DODGE_STAGGER,
+  STAGGER_PER_HIT,
+} from './config/bosses.config';
 import { getBossDisplayName, type ArchetypeTag, type StageId } from './config/monsters.config';
 import { ArchetypeStance } from './game/archetypeStance';
+import { ArenaGimmick } from './game/arenaGimmick';
 import {
   applyStagger,
   distanceToSegment,
@@ -12,6 +29,10 @@ import {
   updateLockOn,
 } from './game/bossStateMachine';
 import { BEAM_RADIUS, CombatEffects } from './game/combatEffects';
+import { ComboChain } from './game/comboChain';
+import { EchoBuffs } from './game/echoBuffs';
+import { countSwitches, createStageStats, getStageRank, type StageClearSummary } from './game/stageStats';
+import { WaveMobManager } from './game/waveMobManager';
 import { InputState, Player } from './player';
 import { GameRenderer, VIEW_H, VIEW_W } from './renderer';
 import { MobileTouchControls } from './touchControls';
@@ -32,6 +53,8 @@ import {
   ZoneId,
 } from './types';
 import { ARCHETYPE_ORDER, hitTestBossHud, sliderLevelAt, type BossHudHit } from './ui/bossHudOverlay';
+import { hitTestEchoBuffPanel, type EchoBuffHit } from './ui/echoBuffPanel';
+import { hitTestStageClearCard, type StageClearAction } from './ui/stageClearCard';
 import { createWorld } from './world';
 
 function rectsOverlap(a: Rect, b: Rect): boolean {
@@ -44,6 +67,16 @@ const LOCK_ON_ORB_SPEED = 460;
 /** Boss shots leave a shorter grace period than touching an enemy. */
 const SHOT_INVULN_SECONDS = 0.55;
 const PERFECT_DODGE_FREEZE_SECONDS = 0.065;
+const CAMPAIGN_START = { x: 160, y: 620 };
+const STAGE_CLEAR_DELAY_SECONDS = 1.5;
+/** Keeps attack presses from the end of the fight from choosing a button on the stage clear card. */
+const STAGE_CLEAR_INPUT_LOCK_MS = 450;
+/** Marks a swing or shot whose splash is already spent, in its set of hit ids. */
+const SPLASH_SPENT = 'splash';
+/** Wave mobs walk up to the player and pace around within this distance. */
+const WAVE_PACING_DISTANCE = 180;
+/** F1 to F9 start that stage while developing, or with ?test in the address. */
+const STAGE_KEYS_ENABLED = import.meta.env.DEV || new URLSearchParams(location.search).has('test');
 
 export class Game {
   private canvas: HTMLCanvasElement;
@@ -75,13 +108,25 @@ export class Game {
     zone4: [],
     zone5: [],
     zone6: [],
+    zone7: [],
+    zone8: [],
+    zone9: [],
   };
   private defeatedBosses = new Set<string>();
   private projectiles: Projectile[] = [];
   private particles: Particle[] = [];
   private pulseWaves: PulseWave[] = [];
   private effects = new CombatEffects();
-  private stance = new ArchetypeStance();
+  private buffs = new EchoBuffs();
+  private stance = new ArchetypeStance(this.buffs);
+  private arena = new ArenaGimmick(this.buffs);
+  private combo = new ComboChain(this.buffs);
+  private waveMobs = new WaveMobManager();
+  /** The same limits as the compact touch controls in styles.css. */
+  private smallScreen = matchMedia('(max-width: 760px), (max-height: 460px)');
+  private stageStats = createStageStats();
+  private stageClear: StageClearSummary | null = null;
+  private stageClearShownAt = 0;
 
   // Camera & feel
   private camX = 0;
@@ -95,7 +140,8 @@ export class Game {
   private toast: FloatingToast | null = null;
   private nearbyPrompt: string | null = null;
   private bossDefeated = false;
-  private victoryTimer = 0;
+  /** Counts down from the boss's defeat to the stage clear card. */
+  private stageClearTimer = 0;
 
   // Input tracking
   private keys = new Set<string>();
@@ -162,17 +208,18 @@ export class Game {
     this.currentZoneId = 'zone1';
     this.player = new Player();
     this.player.applyCharacter(this.selectedCharacter);
-    this.player.resetAt(160, 620);
+    this.player.resetAt(CAMPAIGN_START.x, CAMPAIGN_START.y);
     this.player.respawnZone = 'zone1';
     this.player.respawnX = 420;
     this.player.respawnY = 620;
     this.playTime = 0;
     this.bossDefeated = false;
-    this.victoryTimer = 0;
+    this.stageClearTimer = 0;
+    this.stageClear = null;
     this.defeatedBosses.clear();
     this.audio.setBossMode(false);
     this.projectiles = [];
-    this.effects.clear();
+    this.resetStageAttempt();
     this.stance.reset(CHARACTER_ARCHETYPE[this.selectedCharacter]);
     this.particles = [];
     this.pulseWaves = [];
@@ -196,8 +243,9 @@ export class Game {
         w: 58,
         h: 76,
         facing: -1,
-        hp: 4,
-        maxHp: 4,
+        hp: s.wave ? WAVE_MOB_HP : 4,
+        maxHp: s.wave ? WAVE_MOB_HP : 4,
+        wave: s.wave,
         patrolMinX: s.patrolMinX,
         patrolMaxX: s.patrolMaxX,
         baseY: s.y - 76,
@@ -222,8 +270,9 @@ export class Game {
         w: 54,
         h: 76,
         facing: -1,
-        hp: 3,
-        maxHp: 3,
+        hp: s.wave ? WAVE_MOB_HP : 3,
+        maxHp: s.wave ? WAVE_MOB_HP : 3,
+        wave: s.wave,
         patrolMinX: s.patrolMinX,
         patrolMaxX: s.patrolMaxX,
         baseY: s.y - 40,
@@ -282,6 +331,12 @@ export class Game {
       const code = e.code;
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) {
         e.preventDefault();
+      }
+      const stageKey = STAGE_KEYS_ENABLED ? /^F([1-9])$/.exec(code) : null;
+      if (stageKey) {
+        e.preventDefault();
+        if (!e.repeat) this.jumpToStage(Number(stageKey[1]));
+        return;
       }
       if (!this.keys.has(code)) {
         this.pressedKeys.add(code);
@@ -346,9 +401,25 @@ export class Game {
         this.state = 'TITLE';
         return;
       }
+      if (this.state === 'PAUSED') {
+        const point = this.toViewPoint(e);
+        const hit = hitTestEchoBuffPanel(this.buffs, point.x, point.y, this.smallScreen.matches);
+        if (hit) {
+          e.preventDefault();
+          this.toggleBuffs(hit);
+        }
+        return;
+      }
+      if (this.state === 'STAGE_CLEAR' && this.stageClear) {
+        e.preventDefault();
+        const point = this.toViewPoint(e);
+        const action = hitTestStageClearCard(this.stageClear, point.x, point.y, VIEW_W, VIEW_H);
+        if (action) this.chooseStageClearAction(action);
+        return;
+      }
       if (this.state === 'PLAYING' && this.getActiveBoss()) {
         const point = this.toViewPoint(e);
-        const hit = hitTestBossHud(point.x, point.y, VIEW_W);
+        const hit = hitTestBossHud(point.x, point.y, VIEW_W, this.buffs, this.smallScreen.matches);
         if (hit) {
           e.preventDefault();
           this.pressBossHud(hit, e.pointerId, point.x);
@@ -385,6 +456,8 @@ export class Game {
   private pressBossHud(hit: BossHudHit, pointerId: number, x: number): void {
     if (hit.kind === 'archetype') {
       this.selectArchetype(hit.archetype);
+    } else if (hit.kind === 'buff' || hit.kind === 'allBuffs') {
+      this.toggleBuffs(hit);
     } else if (hit.kind === 'mute') {
       if (!this.audio.toggleMute()) this.audio.playArchetypeSwitch('scan');
     } else if (hit.kind === 'reset') {
@@ -397,11 +470,22 @@ export class Game {
     }
   }
 
+  private toggleBuffs(hit: EchoBuffHit): void {
+    if (this.buffs.entries.length === 0) return;
+    const equipped = hit.kind === 'buff' ? this.buffs.toggle(hit.stage) : this.buffs.toggleAll();
+    this.audio.playArchetypeSwitch(equipped ? 'mobility' : 'heavy');
+  }
+
   private handleGlobalKeyPress(code: string): void {
     this.audio.unlock();
 
     if (code === 'KeyM') {
       this.audio.toggleMute();
+      return;
+    }
+
+    if (code === 'KeyB' && (this.state === 'PLAYING' || this.state === 'PAUSED')) {
+      this.toggleBuffs({ kind: 'allBuffs' });
       return;
     }
 
@@ -469,6 +553,13 @@ export class Game {
       return;
     }
 
+    if (this.state === 'STAGE_CLEAR') {
+      if (code === 'Enter') this.chooseStageClearAction('next');
+      else if (code === 'KeyR') this.chooseStageClearAction('retry');
+      else if (code === 'Escape' && !this.stageClear?.isFinalStage) this.chooseStageClearAction('stay');
+      return;
+    }
+
     if (this.state === 'VICTORY') {
       if (code === 'Enter' || code === 'Space') {
         this.resetCampaign();
@@ -512,7 +603,7 @@ export class Game {
     this.currentZoneId = this.player.respawnZone;
     this.player.resetAt(this.player.respawnX, this.player.respawnY);
     this.projectiles = [];
-    this.effects.clear();
+    this.resetStageAttempt();
     this.audio.setBossMode(false);
     ALL_ZONES.forEach((zid) => {
       this.enemiesByZone[zid] = this.world[zid].enemySpawns
@@ -526,13 +617,15 @@ export class Game {
   }
 
   private enterZone(target: ZoneId, spawnX: number, spawnY: number): void {
+    // Walking on before the card appears skips it, but never the ending
+    if (!this.bossDefeated) this.stageClearTimer = 0;
     this.currentZoneId = target;
     this.player.x = spawnX - this.player.w / 2;
     this.player.y = spawnY - this.player.h;
     this.player.vx = 0;
     this.player.vy = 0;
     this.projectiles = [];
-    this.effects.clear();
+    this.resetStageAttempt();
     this.pulseWaves = [];
     this.zoneFade = 0.95;
     this.zoneBannerTimer = 3.2;
@@ -614,6 +707,12 @@ export class Game {
       pulseWaves: this.pulseWaves,
       effects: this.effects,
       stance: this.stance,
+      arena: this.arena,
+      combo: this.combo,
+      buffs: this.buffs,
+      waveMobs: this.waveMobs,
+      compact: this.smallScreen.matches,
+      stageClear: this.state === 'STAGE_CLEAR' ? this.stageClear : null,
       audio: this.audio,
       camX: this.camX,
       camY: this.camY,
@@ -672,15 +771,18 @@ export class Game {
 
   private updatePlaying(dt: number): void {
     // Counted in game time so pausing delays the ending instead of skipping it
-    if (this.victoryTimer > 0) {
-      this.victoryTimer -= dt;
-      if (this.victoryTimer <= 0) {
-        this.state = 'VICTORY';
+    if (this.stageClearTimer > 0) {
+      this.stageClearTimer -= dt;
+      if (this.stageClearTimer <= 0) {
+        this.state = 'STAGE_CLEAR';
+        this.stageClearShownAt = performance.now();
         return;
       }
     }
 
     this.playTime += dt;
+    this.stageStats.elapsedSeconds += dt;
+    this.combo.update(dt);
     this.stance.update(dt);
     this.zoneBannerTimer = Math.max(0, this.zoneBannerTimer - dt);
     this.zoneFade = Math.max(0, this.zoneFade - dt * 2.2);
@@ -737,7 +839,7 @@ export class Game {
     if (this.player.y > zone.height + 60) {
       this.audio.playHurt();
       this.addShake(0.5);
-      this.player.hp = Math.max(0, this.player.hp - 1);
+      this.player.hp = Math.max(0, this.player.hp - PLAYER_DAMAGE.fall);
       if (this.player.hp <= 0) {
         this.state = 'GAME_OVER';
         return;
@@ -759,8 +861,15 @@ export class Game {
     if (this.enemyFreezeTimer > 0) {
       this.enemyFreezeTimer -= dt;
     } else {
+      this.updateWaveMobs(dt, enemies);
       this.updateEnemies(dt, zone, enemies);
       this.updateProjectiles(dt, zone, enemies);
+      this.updateArena(dt);
+    }
+    const activeBoss = this.getActiveBoss();
+    if (activeBoss) {
+      const core = this.renderer.getEnemyCore(activeBoss);
+      this.effects.followCore(core.x, core.y);
     }
     this.effects.update(dt);
 
@@ -819,13 +928,14 @@ export class Game {
         color: '#ff3b5c',
         fromPlayer: true,
         damage: 3,
+        archetype: this.stance.active,
         hitIds: new Set<string>(),
       });
       this.audio.playSlash();
     } else if (this.player.characterId === 'aegis') {
-      // Suankularb Aegis: Restore +1 HP & grant 2.5s Sanctuary Shield!
+      // Suankularb Aegis: Restore HP & grant 2.5s Sanctuary Shield!
       if (this.player.hp < this.player.maxHp) {
-        this.player.hp = Math.min(this.player.maxHp, this.player.hp + 1);
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + AEGIS_PULSE_HEAL);
       }
       this.player.shieldTimer = 2.5;
       this.audio.playShrine();
@@ -879,6 +989,7 @@ export class Game {
         if (e.type === 'boss') {
           if (e.aiState === 'telegraph' || e.aiState === 'bell_cast') {
             staggerBoss(e);
+            this.stageStats.staggers++;
             e.hp = Math.max(1, e.hp - (2 + spiritPulseDmg));
             e.hurtFlash = 0.25;
             this.hitstopTimer = 0.085;
@@ -892,10 +1003,10 @@ export class Game {
           }
         } else {
           if (spiritPulseDmg > 0) {
-            e.hp -= spiritPulseDmg;
+            this.damageMob(e, spiritPulseDmg, this.stance.active);
           }
           if (e.hp <= 0) {
-            e.aiState = 'dead';
+            this.defeatMob(e);
             this.spawnSparks(e.x + e.w / 2, e.y + e.h / 2, 28, def.primaryColor, 280, true);
             this.audio.playHit(true);
           } else {
@@ -923,13 +1034,22 @@ export class Game {
   private checkSlashHits(zone: ZoneData, enemies: Enemy[]): void {
     const hb = this.player.slash.hitbox;
     const baseDmg = this.player.characterDef.slashDamage;
+    let landed = false;
+    let isFinisher = false;
     for (const e of enemies) {
       if (e.aiState === 'dead' || this.player.slash.hitIds.has(e.id)) continue;
       if (rectsOverlap(hb, e)) {
         this.player.slash.hitIds.add(e.id);
         const stunBonus = e.aiState === 'stunned' ? 2 : 1;
-        const dmg = e.type === 'boss' ? this.damageBoss(e, baseDmg) : baseDmg * stunBonus;
-        if (e.type !== 'boss') e.hp -= dmg;
+        let dmg: number;
+        if (e.type === 'boss') {
+          const hit = this.damageBoss(e, baseDmg, this.stance.active);
+          dmg = hit.damage;
+          isFinisher = hit.isFinisher;
+        } else {
+          dmg = this.damageMob(e, baseDmg * stunBonus, this.stance.active);
+        }
+        landed = true;
         e.hurtFlash = 0.16;
         this.player.energy = Math.min(this.player.maxEnergy, this.player.energy + 16);
 
@@ -952,14 +1072,20 @@ export class Game {
         this.spawnSparks(e.x + e.w / 2, e.y + e.h * 0.45, 10, this.player.characterDef.secondaryColor, 240, true);
 
         if (e.hp <= 0) {
-          e.aiState = 'dead';
           this.spawnSparks(e.x + e.w / 2, e.y + e.h / 2, 36, '#e87fa8', 320, true);
           this.spawnSparks(e.x + e.w / 2, e.y + e.h / 2, 24, '#f5c368', 260, true);
           if (e.type === 'boss') {
+            e.aiState = 'dead';
             this.onBossDefeated(e);
+          } else {
+            this.defeatMob(e);
           }
         }
       }
+    }
+    if (landed) {
+      const { cx, cy, slash } = this.player;
+      this.splashWaveMobs(enemies, slash.hitIds, cx, cy, baseDmg, this.stance.active, isFinisher);
     }
 
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
@@ -989,23 +1115,81 @@ export class Game {
 
   private selectArchetype(archetype: ArchetypeTag): void {
     const { reason } = this.stance.select(archetype);
-    if (reason === 'ok') this.audio.playArchetypeSwitch(archetype);
-    else if (reason === 'cooldown') this.audio.playArchetypeDenied();
+    if (reason === 'ok') {
+      this.audio.playArchetypeSwitch(archetype);
+      this.stageStats.switches[archetype]++;
+    } else if (reason === 'cooldown') this.audio.playArchetypeDenied();
   }
 
-  /** Returns the damage dealt. Hits fill the stagger bar, or crit while the boss is staggered. */
-  private damageBoss(boss: Enemy, baseDamage: number): number {
-    const staggered = boss.aiState === 'stunned';
-    const bonus = getStaggeredDamage(boss, this.stance.active);
-    const damage = staggered ? baseDamage * bonus.multiplier : baseDamage;
-    boss.hp -= damage;
-    if (staggered) {
-      const core = this.renderer.getEnemyCore(boss);
-      this.effects.crit(core.x, core.y, damage, this.stance.active, bonus);
-    } else if (boss.activated) {
-      applyStagger(boss, STAGGER_PER_HIT);
-    }
+  /** Returns the damage dealt. Wave mobs take more from the archetype that counters them. */
+  private damageMob(mob: Enemy, baseDamage: number, archetype: ArchetypeTag): number {
+    const damage = mob.wave?.counterArchetype === archetype ? baseDamage * WAVE_COUNTER_MULTIPLIER : baseDamage;
+    mob.hp -= damage;
     return damage;
+  }
+
+  private defeatMob(mob: Enemy): void {
+    mob.aiState = 'dead';
+    if (!mob.wave) return;
+    this.waveMobs.defeated++;
+    const boss = this.getActiveBoss();
+    if (boss) this.addStagger(boss, WAVE_DEFEAT_STAGGER);
+  }
+
+  /** Once per swing or shot, an attack that landed also hurts the wave mobs around it. */
+  private splashWaveMobs(
+    enemies: Enemy[],
+    hitIds: Set<string>,
+    x: number,
+    y: number,
+    baseDamage: number,
+    archetype: ArchetypeTag,
+    isFinisher: boolean
+  ): void {
+    if (hitIds.has(SPLASH_SPENT)) return;
+    hitIds.add(SPLASH_SPENT);
+    const damage = baseDamage * WAVE_SPLASH_RATIO * (isFinisher ? WAVE_SPLASH_FINISHER_MULTIPLIER : 1);
+    for (const mob of enemies) {
+      if (!mob.wave || mob.aiState === 'dead' || hitIds.has(mob.id)) continue;
+      const mobX = mob.x + mob.w / 2;
+      const mobY = mob.y + mob.h / 2;
+      if (Math.hypot(mobX - x, mobY - y) > WAVE_SPLASH_RADIUS) continue;
+      this.damageMob(mob, damage, archetype);
+      mob.hurtFlash = 0.12;
+      this.spawnSparks(mobX, mobY, mob.hp <= 0 ? 24 : 6, this.player.characterDef.secondaryColor, 220, true);
+      if (mob.hp <= 0) this.defeatMob(mob);
+    }
+  }
+
+  /** Hits fill the stagger bar, or crit while the boss is staggered. */
+  private damageBoss(
+    boss: Enemy,
+    baseDamage: number,
+    archetype: ArchetypeTag
+  ): { damage: number; isFinisher: boolean } {
+    const staggered = boss.aiState === 'stunned';
+    const combo = this.combo.registerHit(archetype, staggered);
+    const { multiplier, isWeaknessMatch } = getStaggeredDamage(boss, archetype);
+    const totalMultiplier = (staggered ? multiplier : 1) * combo.damageMultiplier;
+    const damage = baseDamage * totalMultiplier;
+    boss.hp -= damage;
+
+    const core = this.renderer.getEnemyCore(boss);
+    if (combo.isFinisher) {
+      this.stageStats.finishers++;
+      this.effects.spawnFinisherFlash(core.x, core.y, staggered ? 1.25 : 1);
+      this.audio.playArchetypeSwitch('heavy');
+    }
+    if (staggered) {
+      this.effects.crit(core.x, core.y, damage, archetype, { multiplier: totalMultiplier, isWeaknessMatch });
+    } else if (boss.activated) {
+      this.addStagger(boss, STAGGER_PER_HIT * this.arena.getStaggerBonus(archetype) + combo.bonusStagger);
+    }
+    return { damage, isFinisher: combo.isFinisher };
+  }
+
+  private addStagger(boss: Enemy, amount: number): void {
+    if (applyStagger(boss, amount)) this.stageStats.staggers++;
   }
 
   private onBossDefeated(boss: Enemy): void {
@@ -1015,19 +1199,108 @@ export class Game {
     this.addShake(0.9);
     this.hitstopTimer = 0.14;
     this.projectiles = [];
+    for (const mob of this.waveMobs.dismiss()) {
+      this.spawnSparks(mob.x + mob.w / 2, mob.y + mob.h / 2, 16, '#a9c4e8', 200, true);
+    }
     this.player.hp = this.player.maxHp;
     this.player.energy = this.player.maxEnergy;
 
-    if (boss.id === 'boss_sovereign') {
-      this.bossDefeated = true;
-      this.victoryTimer = 1.5;
+    const stage = ALL_ZONES.indexOf(this.currentZoneId) + 1;
+    const isFinalStage = stage === ALL_ZONES.length;
+    if (isFinalStage) this.bossDefeated = true;
+    this.stageClearTimer = STAGE_CLEAR_DELAY_SECONDS;
+    this.stageClear = {
+      ...this.stageStats,
+      zoneId: this.currentZoneId,
+      stage,
+      isFinalStage,
+      zoneName: this.world[this.currentZoneId].name,
+      bossName: boss.bossName ?? 'Guardian',
+      totalSwitches: countSwitches(this.stageStats),
+      waveMobsDefeated: this.waveMobs.defeated,
+      rank: getStageRank(this.stageStats),
+      newBuff: this.buffs.unlock(stage as StageId),
+    };
+  }
+
+  private chooseStageClearAction(action: StageClearAction): void {
+    const summary = this.stageClear;
+    if (!summary || performance.now() - this.stageClearShownAt < STAGE_CLEAR_INPUT_LOCK_MS) return;
+    this.stageClear = null;
+    this.audio.playUI();
+
+    if (action === 'next' && summary.isFinalStage) {
+      this.state = 'VICTORY';
+      return;
+    }
+    this.state = 'PLAYING';
+    if (action === 'next') {
+      this.startStage(summary.stage + 1);
+    } else if (action === 'retry') {
+      this.retryStage(summary);
     } else {
       this.showToast(
-        `Boss Vanquished: ${boss.bossName ?? 'Guardian'}!`,
+        `Boss Vanquished: ${summary.bossName}!`,
         'The passage to the next stage is now unsealed. Your health & energy are fully restored!',
         5.5
       );
     }
+  }
+
+  private retryStage({ zoneId, stage }: StageClearSummary): void {
+    const spawns = this.world[zoneId].enemySpawns;
+    for (const s of spawns) this.defeatedBosses.delete(s.id);
+    this.enemiesByZone[zoneId] = spawns.map((s) => this.spawnEnemy(s));
+    this.bossDefeated = false;
+    this.player.hp = this.player.maxHp;
+    this.player.energy = this.player.maxEnergy;
+    this.startStage(stage);
+  }
+
+  /** Puts the player where the previous stage's portal leads. */
+  private startStage(stage: number): void {
+    const zoneId = ALL_ZONES[stage - 1];
+    const entrance = this.world[ALL_ZONES[stage - 2]]?.portals.find((p) => p.targetZone === zoneId);
+    this.enterZone(zoneId, entrance?.spawnX ?? CAMPAIGN_START.x, entrance?.spawnY ?? CAMPAIGN_START.y);
+  }
+
+  private jumpToStage(stage: number): void {
+    if (this.state === 'LOADING') return;
+    this.resetCampaign();
+    // The dash relic is in stage 2
+    if (stage > 2) this.player.hasDash = true;
+    this.state = 'PLAYING';
+    this.startStage(stage);
+    this.player.respawnZone = this.currentZoneId;
+    this.player.respawnX = this.player.cx;
+    this.player.respawnY = this.player.y + this.player.h;
+  }
+
+  /** Forgets everything that belongs to one attempt at a stage. */
+  private resetStageAttempt(): void {
+    this.effects.clear();
+    this.arena.reset();
+    this.combo.reset();
+    this.waveMobs.reset();
+    this.stageStats = createStageStats();
+  }
+
+  private updateWaveMobs(dt: number, enemies: Enemy[]): void {
+    const spawn = this.waveMobs.update(dt, this.getActiveBoss(), this.player.cx);
+    if (!spawn) return;
+    const mob = this.spawnEnemy(spawn);
+    enemies.push(mob);
+    this.waveMobs.add(mob);
+    this.spawnSparks(mob.x + mob.w / 2, mob.y + mob.h / 2, 22, '#c46bff', 240, true);
+  }
+
+  /** Wave mobs come to the player instead of guarding a patch of floor. */
+  private pursuePlayer(mob: Enemy, dx: number): void {
+    if (mob.wave && Math.abs(dx) > WAVE_PACING_DISTANCE) mob.facing = dx >= 0 ? 1 : -1;
+  }
+
+  private canStartAttack(mob: Enemy): boolean {
+    return mob.attackCooldown <= 0 && (!mob.wave || this.waveMobs.canStartAttack);
   }
 
   private updateEnemies(dt: number, zone: ZoneData, enemies: Enemy[]): void {
@@ -1070,7 +1343,8 @@ export class Game {
 
       if (rectsOverlap(pRect, { x: e.x + 8, y: e.y + 8, w: e.w - 16, h: e.h - 12 })) {
         const knockDir = this.player.cx < e.x + e.w / 2 ? -1 : 1;
-        if (this.player.takeDamage(1, knockDir)) {
+        const damage = e.type === 'boss' ? PLAYER_DAMAGE.bossTouch : PLAYER_DAMAGE.mobTouch;
+        if (this.player.takeDamage(damage, knockDir)) {
           this.audio.playHurt();
           this.addShake(0.48);
           this.hitstopTimer = 0.065;
@@ -1082,6 +1356,7 @@ export class Game {
 
   private updateHuskAI(dt: number, e: Enemy, dx: number, dy: number, dist: number): void {
     if (e.aiState === 'patrol') {
+      this.pursuePlayer(e, dx);
       const speed = 82;
       e.vx = e.facing * speed;
       e.x += e.vx * dt;
@@ -1092,7 +1367,7 @@ export class Game {
         e.x = e.patrolMaxX;
         e.facing = -1;
       }
-      if (dist < 245 && Math.abs(dy) < 95 && e.attackCooldown <= 0) {
+      if (dist < 245 && Math.abs(dy) < 95 && this.canStartAttack(e)) {
         e.facing = dx >= 0 ? 1 : -1;
         e.aiState = 'telegraph';
         e.stateTimer = 0.48;
@@ -1128,10 +1403,11 @@ export class Game {
   private updateWraithAI(dt: number, e: Enemy, dx: number, dy: number, dist: number): void {
     e.y = e.baseY + Math.sin(this.time * 2.4 + e.patrolMinX) * 18;
     if (e.aiState === 'patrol') {
+      this.pursuePlayer(e, dx);
       e.x += e.facing * 68 * dt;
       if (e.x < e.patrolMinX) e.facing = 1;
       else if (e.x > e.patrolMaxX) e.facing = -1;
-      if (dist < 410 && e.attackCooldown <= 0) {
+      if (dist < 410 && this.canStartAttack(e)) {
         e.facing = dx >= 0 ? 1 : -1;
         e.aiState = 'telegraph';
         e.stateTimer = 0.65;
@@ -1237,7 +1513,7 @@ export class Game {
         };
         if (rectsOverlap(cleave, this.player)) {
           b.hitThisSwing = true;
-          if (this.player.takeDamage(1, b.facing)) {
+          if (this.player.takeDamage(PLAYER_DAMAGE.bossSwing, b.facing)) {
             this.audio.playHurt();
             this.addShake(0.55);
             this.hitstopTimer = 0.08;
@@ -1327,6 +1603,65 @@ export class Game {
               fromBoss: true,
             });
           }
+        } else if (variant === 7) {
+          // Stage 7: Parcel Warden — Parcels lobbed to land around the player
+          const count = b.phase === 2 ? 4 : 3;
+          const flight = 1.05;
+          const gravity = 1100;
+          const startX = b.x + b.w / 2;
+          const startY = b.y + b.h * 0.3;
+          for (let i = 0; i < count; i++) {
+            const landX = this.player.cx + (i - (count - 1) / 2) * 130;
+            this.projectiles.push({
+              x: startX,
+              y: startY,
+              vx: (landX - startX) / flight,
+              vy: (zone.groundY - startY) / flight - (gravity * flight) / 2,
+              radius: 13,
+              life: flight,
+              maxLife: flight,
+              color: '#34d399',
+              fromBoss: true,
+              gravity,
+            });
+          }
+        } else if (variant === 8) {
+          // Stage 8: Auditorium Architect — Sound waves stepping down like the seating, both ways in later phases
+          const dirs = b.phase === 2 ? [b.facing, -b.facing] : [b.facing];
+          for (const dir of dirs) {
+            for (let i = 0; i < 3; i++) {
+              this.projectiles.push({
+                x: b.x + b.w / 2 + dir * 35,
+                y: b.y + b.h * (0.12 + i * 0.37),
+                vx: dir * (210 + i * 70) * speedMult,
+                vy: 0,
+                radius: 12,
+                life: 3,
+                maxLife: 3,
+                color: i % 2 === 0 ? '#60a5fa' : '#38bdf8',
+                fromBoss: true,
+              });
+            }
+          }
+        } else if (variant === 9) {
+          // Stage 9: Flagship Sovereign — Banner volley fanning up from both sides
+          const perSide = b.phase === 2 ? 4 : 3;
+          for (const dir of [-1, 1]) {
+            for (let i = 0; i < perSide; i++) {
+              const ang = i * 0.42;
+              this.projectiles.push({
+                x: b.x + b.w / 2,
+                y: b.y + b.h * 0.6,
+                vx: dir * Math.cos(ang) * 290 * speedMult,
+                vy: -Math.sin(ang) * 290 * speedMult,
+                radius: 12,
+                life: 2.6,
+                maxLife: 2.6,
+                color: i % 2 === 0 ? '#facc15' : '#f43f5e',
+                fromBoss: true,
+              });
+            }
+          }
         } else {
           // Stage 1 & 3: Classic Bell-Toll Shadow Fan
           const count = b.phase === 2 ? 3 : 2;
@@ -1372,6 +1707,7 @@ export class Game {
             life: 1.8,
             maxLife: 1.8,
             color: '#c46bff',
+            damage: PLAYER_DAMAGE.bossShockwave,
             fromBoss: true,
           });
         }
@@ -1400,6 +1736,7 @@ export class Game {
         life: 2.4,
         maxLife: 2.4,
         color: '#ff4d6d',
+        damage: PLAYER_DAMAGE.bossLockedOrb,
         fromBoss: true,
       });
       return;
@@ -1409,27 +1746,53 @@ export class Game {
     this.addShake(0.3);
     const { cx, cy, w } = this.player;
     if (distanceToSegment(cx, cy, core.x, core.y, target.x, target.y) <= BEAM_RADIUS + w / 2) {
-      this.resolveShotHit(cx, cy, cx >= core.x ? 1 : -1);
+      this.resolveShotHit(cx, cy, cx >= core.x ? 1 : -1, PLAYER_DAMAGE.bossBeam);
     }
   }
 
-  /** Applies a shot that reached the player: it either hurts or is dodged by invulnerability. */
-  private resolveShotHit(x: number, y: number, knockDir: 1 | -1): void {
-    if (this.player.takeDamage(1, knockDir, SHOT_INVULN_SECONDS)) {
+  private updateArena(dt: number): void {
+    const boss = this.getActiveBoss();
+    const { cx, cy } = this.player;
+    const pulsed = this.arena.update(dt, boss, cx);
+    if (this.arena.warningStarted) this.audio.playTelegraph();
+    if (!pulsed) return;
+    this.audio.playBossSlam();
+    this.addShake(0.4);
+    if (!this.arena.playerInside) return;
+    const knockDir = cx >= this.arena.centerX ? 1 : -1;
+    const dodgeStagger = HAZARD_DODGE_STAGGER + this.buffs.modifiers.dodgeStagger;
+    const result = this.resolveShotHit(cx, cy, knockDir, this.arena.hazardDamage, dodgeStagger);
+    if (result === 'hit') return;
+    this.stageStats.hazardsDodged++;
+    this.arena.showDodge(result === 'perfect' ? dodgeStagger : 0);
+    this.audio.playHazardDodged();
+  }
+
+  /** Applies a shot or arena pulse that reached the player: it either hurts or is dodged by invulnerability. */
+  private resolveShotHit(
+    x: number,
+    y: number,
+    knockDir: 1 | -1,
+    damage: number,
+    dodgeStagger = Math.round(PERFECT_DODGE_STAGGER * this.arena.getStaggerBonus(this.stance.active))
+  ): 'hit' | 'perfect' | 'evade' {
+    if (this.player.takeDamage(damage, knockDir, SHOT_INVULN_SECONDS)) {
       this.effects.spawnBurst(x, y, 'hit');
       this.audio.playHurt();
       this.addShake(0.42);
-      return;
+      return 'hit';
     }
 
     const boss = this.getActiveBoss();
     if (boss && this.player.tryPerfectDodge()) {
-      applyStagger(boss, PERFECT_DODGE_STAGGER);
-      this.effects.perfectDodge(x, y, PERFECT_DODGE_STAGGER);
+      this.stageStats.perfectDodges++;
+      this.addStagger(boss, dodgeStagger);
+      this.effects.perfectDodge(x, y, dodgeStagger);
       this.enemyFreezeTimer = PERFECT_DODGE_FREEZE_SECONDS;
-    } else {
-      this.effects.spawnBurst(x, y, 'evade');
+      return 'perfect';
     }
+    this.effects.spawnBurst(x, y, 'evade');
+    return 'evade';
   }
 
   private updateProjectiles(dt: number, zone: ZoneData, enemies: Enemy[]): void {
@@ -1439,6 +1802,7 @@ export class Game {
       pr.life -= dt;
       pr.x += pr.vx * dt;
       pr.y += pr.vy * dt;
+      if (pr.gravity) pr.vy += pr.gravity * dt;
 
       if (pr.life <= 0 || pr.x < 0 || pr.x > zone.width || pr.y < 0 || pr.y > zone.height) {
         this.projectiles.splice(i, 1);
@@ -1453,25 +1817,33 @@ export class Game {
           if (e.aiState === 'dead' || pr.hitIds?.has(e.id)) continue;
           if (rectsOverlap(prRect, e)) {
             pr.hitIds?.add(e.id);
-            if (e.type === 'boss') this.damageBoss(e, pr.damage ?? 2);
-            else e.hp -= pr.damage ?? 2;
+            const damage = pr.damage ?? 2;
+            const archetype = pr.archetype ?? this.stance.active;
+            let isFinisher = false;
+            if (e.type === 'boss') isFinisher = this.damageBoss(e, damage, archetype).isFinisher;
+            else this.damageMob(e, damage, archetype);
             e.hurtFlash = 0.2;
             this.audio.playHit(true);
             this.spawnSparks(e.x + e.w / 2, e.y + e.h * 0.45, 16, pr.color, 250, true);
             if (e.hp <= 0) {
-              e.aiState = 'dead';
               this.spawnSparks(e.x + e.w / 2, e.y + e.h / 2, 32, '#ffd166', 300, true);
               if (e.type === 'boss') {
+                e.aiState = 'dead';
+                // This clears every shot, so there is nothing left to go through
                 this.onBossDefeated(e);
+                return;
               }
+              this.defeatMob(e);
             }
+            if (pr.hitIds) this.splashWaveMobs(enemies, pr.hitIds, pr.x, pr.y, damage, archetype, isFinisher);
           }
         }
         continue;
       }
 
       if (rectsOverlap(pRect, prRect)) {
-        this.resolveShotHit(pr.x, pr.y, pr.vx >= 0 ? 1 : -1);
+        const damage = pr.damage ?? (pr.fromBoss ? PLAYER_DAMAGE.bossShot : PLAYER_DAMAGE.mobShot);
+        this.resolveShotHit(pr.x, pr.y, pr.vx >= 0 ? 1 : -1, damage);
         this.projectiles.splice(i, 1);
       }
     }

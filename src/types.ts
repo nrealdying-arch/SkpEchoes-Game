@@ -1,6 +1,8 @@
-export type GameState = 'LOADING' | 'TITLE' | 'INTRO' | 'PLAYING' | 'PAUSED' | 'GAME_OVER' | 'VICTORY';
+import type { ArchetypeTag, StageMobSpawnSpec } from './config/monsters.config';
 
-export type ZoneId = 'zone1' | 'zone2' | 'zone3' | 'zone4' | 'zone5' | 'zone6';
+export type GameState = 'LOADING' | 'TITLE' | 'INTRO' | 'PLAYING' | 'PAUSED' | 'GAME_OVER' | 'STAGE_CLEAR' | 'VICTORY';
+
+export type ZoneId = 'zone1' | 'zone2' | 'zone3' | 'zone4' | 'zone5' | 'zone6' | 'zone7' | 'zone8' | 'zone9';
 
 export type CharacterId = 'spirit' | 'blade' | 'aegis';
 
@@ -32,7 +34,7 @@ export const CHARACTER_DEFS: Record<CharacterId, CharacterDef> = {
     title: 'Rose-Sky Lantern',
     skillName: 'Radiant Nova',
     skillDesc: 'Wide 320px Pulse • 2 DMG • Fast Energy',
-    maxHp: 5,
+    maxHp: 100,
     moveSpeed: 325,
     slashDamage: 1,
     slashCooldown: 0.24,
@@ -52,7 +54,7 @@ export const CHARACTER_DEFS: Record<CharacterId, CharacterDef> = {
     title: 'Crimson Striker',
     skillName: 'Rose Crescent Wave',
     skillDesc: '2x Slash DMG • Starts w/ Dash • Energy Wave',
-    maxHp: 4,
+    maxHp: 80,
     moveSpeed: 385,
     slashDamage: 2,
     slashCooldown: 0.18,
@@ -71,8 +73,8 @@ export const CHARACTER_DEFS: Record<CharacterId, CharacterDef> = {
     name: 'Suankularb Aegis',
     title: 'Azure Guardian',
     skillName: 'Sanctuary Aegis',
-    skillDesc: '7 Max HP • Pulse Heals +1 HP & 2.5s Shield',
-    maxHp: 7,
+    skillDesc: '140 Max HP • Pulse Heals +20 HP & 2.5s Shield',
+    maxHp: 140,
     moveSpeed: 290,
     slashDamage: 1.5,
     slashCooldown: 0.27,
@@ -90,7 +92,7 @@ export const CHARACTER_DEFS: Record<CharacterId, CharacterDef> = {
 
 export const CHARACTER_ORDER: CharacterId[] = ['spirit', 'blade', 'aegis'];
 
-export const ALL_ZONES: ZoneId[] = ['zone1', 'zone2', 'zone3', 'zone4', 'zone5', 'zone6'];
+export const ALL_ZONES: ZoneId[] = ['zone1', 'zone2', 'zone3', 'zone4', 'zone5', 'zone6', 'zone7', 'zone8', 'zone9'];
 
 export interface Rect {
   x: number;
@@ -167,6 +169,8 @@ export interface EnemySpawn {
   bossVariant?: number;
   bossSpriteKey?: string;
   triggerX?: number;
+  /** Set on mobs that join a boss fight. */
+  wave?: StageMobSpawnSpec;
 }
 
 export interface ZoneData {
@@ -175,7 +179,7 @@ export interface ZoneData {
   subtitle: string;
   width: number;
   height: number;
-  bgKey: 'bg_zone1' | 'bg_zone2' | 'bg_zone3' | 'bg_zone4' | 'bg_zone5' | 'bg_zone6';
+  bgKey: `bg_${ZoneId}`;
   ambientDarkness: number;
   ambientTint: [number, number, number];
   groundY: number;
@@ -217,6 +221,8 @@ export interface Enemy {
   bossVariant?: number;
   bossSpriteKey?: string;
   triggerX?: number;
+  /** Set on mobs that join a boss fight. */
+  wave?: StageMobSpawnSpec;
   /** Boss stagger bar, 0 to MAX_STAGGER. */
   stagger?: number;
   /** Full length of the current boss wind-up, set when it starts. */
@@ -235,8 +241,13 @@ export interface Projectile {
   maxLife: number;
   color: string;
   fromBoss?: boolean;
+  /** Downward acceleration, for lobbed shots. */
+  gravity?: number;
   fromPlayer?: boolean;
+  /** To enemies for the player's shots; to the player for enemy shots that differ from the usual amount. */
   damage?: number;
+  /** The archetype the player had when firing it. */
+  archetype?: ArchetypeTag;
   hitIds?: Set<string>;
 }
 

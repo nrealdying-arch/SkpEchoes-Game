@@ -38,8 +38,8 @@ export class Player {
   public readonly h = 64;
   public facing: 1 | -1 = 1;
 
-  public hp = 5;
-  public maxHp = 5;
+  public hp = 100;
+  public maxHp = 100;
   public energy = 100;
   public maxEnergy = 100;
 
