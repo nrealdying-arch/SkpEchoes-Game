@@ -1,12 +1,6 @@
 import { GameAssets, loadAllAssets } from './assets';
 import { SoundEngine, type AudioChannel } from './audio';
 import { CHARACTER_ARCHETYPE, LOCK_ON_STYLE, PERFECT_DODGE_STAGGER, STAGGER_PER_HIT } from './config/bosses.config';
-import {
-  FULL_EFFECTS,
-  prefersReducedEffects,
-  REDUCED_EFFECTS,
-  REDUCED_EFFECTS_STORAGE_KEY,
-} from './config/effects.config';
 import { getBossDisplayName, type ArchetypeTag, type StageId } from './config/monsters.config';
 import { ArchetypeStance } from './game/archetypeStance';
 import {
@@ -19,8 +13,14 @@ import {
 } from './game/bossStateMachine';
 import { BEAM_RADIUS, CombatEffects } from './game/combatEffects';
 import { InputState, Player } from './player';
-import { readPreference, savePreference } from './preferences';
 import { GameRenderer, VIEW_H, VIEW_W } from './renderer';
+import {
+  FULL_EFFECTS,
+  prefersReducedEffects,
+  REDUCED_EFFECTS,
+  REDUCED_EFFECTS_STORAGE_KEY,
+} from './config/effects.config';
+import { readPreference, savePreference } from './preferences';
 import { MobileTouchControls } from './touchControls';
 import {
   ALL_ZONES,
@@ -88,8 +88,6 @@ export class Game {
   private particles: Particle[] = [];
   private pulseWaves: PulseWave[] = [];
   private effects = new CombatEffects();
-  private reducedEffects = false;
-  private effectsBudget = FULL_EFFECTS;
   private stance = new ArchetypeStance();
 
   // Camera & feel
@@ -113,6 +111,9 @@ export class Game {
   private mouseRightPressed = false;
   private volumeDrag: { pointerId: number; channel: AudioChannel } | null = null;
   private touchControls: MobileTouchControls;
+
+  private reducedEffects = false;
+  private effectsBudget = FULL_EFFECTS;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
