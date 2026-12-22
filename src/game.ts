@@ -71,6 +71,7 @@ export class Game {
   private toast: FloatingToast | null = null;
   private nearbyPrompt: string | null = null;
   private bossDefeated = false;
+  private victoryTimer = 0;
 
   // Input tracking
   private keys = new Set<string>();
@@ -141,6 +142,7 @@ export class Game {
     this.player.respawnY = 620;
     this.playTime = 0;
     this.bossDefeated = false;
+    this.victoryTimer = 0;
     this.defeatedBosses.clear();
     this.audio.setBossMode(false);
     this.projectiles = [];
@@ -262,6 +264,12 @@ export class Game {
 
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
+    });
+
+    // keyup never arrives if the window loses focus while a key is held
+    window.addEventListener('blur', () => {
+      this.keys.clear();
+      this.pressedKeys.clear();
     });
 
     this.canvas.addEventListener('pointerdown', (e) => {
@@ -585,6 +593,15 @@ export class Game {
   }
 
   private updatePlaying(dt: number): void {
+    // Counted in game time so pausing delays the ending instead of skipping it
+    if (this.victoryTimer > 0) {
+      this.victoryTimer -= dt;
+      if (this.victoryTimer <= 0) {
+        this.state = 'VICTORY';
+        return;
+      }
+    }
+
     this.playTime += dt;
     this.zoneBannerTimer = Math.max(0, this.zoneBannerTimer - dt);
     this.zoneFade = Math.max(0, this.zoneFade - dt * 2.2);
@@ -895,11 +912,7 @@ export class Game {
 
     if (boss.id === 'boss_sovereign') {
       this.bossDefeated = true;
-      window.setTimeout(() => {
-        if (this.state === 'PLAYING') {
-          this.state = 'VICTORY';
-        }
-      }, 1500);
+      this.victoryTimer = 1.5;
     } else {
       this.showToast(
         `Boss Vanquished: ${boss.bossName ?? 'Guardian'}!`,
