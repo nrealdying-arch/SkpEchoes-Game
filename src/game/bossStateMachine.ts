@@ -62,20 +62,8 @@ export interface BossPacing {
 }
 
 export function getBossPacing(boss: Pick<Enemy, 'bossVariant' | 'hp' | 'maxHp'>): BossPacing {
-  const stage = (boss.bossVariant ?? 3) as StageId;
   const hpRatio = boss.hp / boss.maxHp;
-  const phases = BOSS_PHASES[stage];
-  if (!phases) {
-    const late = hpRatio <= 0.5;
-    return {
-      phase: late ? 2 : 1,
-      speedMult: (late ? 1.24 : 1) * (1 + (stage - 1) * 0.06),
-      telegraphSeconds: late ? 0.55 : 0.7,
-      castSeconds: 0.68,
-      restSeconds: late ? 0.62 : 0.9,
-    };
-  }
-
+  const phases = BOSS_PHASES[(boss.bossVariant ?? 3) as StageId];
   let index = 0;
   while (index + 1 < phases.length && hpRatio <= phases[index + 1].hpThresholdRatio) index++;
   const current = phases[index];
