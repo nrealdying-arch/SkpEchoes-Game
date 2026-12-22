@@ -57,7 +57,7 @@ export const MONSTER_SPECS = {
     defaultScale: 1,
     archetypeWeakness: 'mobility',
     expectedClips: ['idle', 'telegraph', 'attack'],
-    view: { height: 84, frame: 220, yaw: 50 },
+    view: { height: 74, frame: 220, yaw: 50 },
   },
   mob_locker_brute: {
     id: 'mob_locker_brute',
@@ -79,7 +79,7 @@ export const MONSTER_SPECS = {
     defaultScale: 1,
     archetypeWeakness: 'scan',
     expectedClips: ['idle', 'telegraph', 'attack'],
-    view: { height: 112, frame: 220, yaw: 40, hover: 7 },
+    view: { height: 96, frame: 220, yaw: 40, hover: 3 },
   },
 
   // ====== Bosses (ด่าน 1-9) ======
