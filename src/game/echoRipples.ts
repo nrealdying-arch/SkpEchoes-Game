@@ -1,8 +1,8 @@
+import { FULL_EFFECTS } from '../config/effects.config';
 import type { ArchetypeTag } from '../config/monsters.config';
 import { PIXELS_PER_UNIT } from './echoArts';
 import type { EliteMobKind } from './eliteMobs';
 
-const MAX_RIPPLES = 10;
 /** Thin enough to see the fight through several rings at once. */
 const RING_WIDTH_RATIO = 0.12;
 const MAX_RING_WIDTH = 20;
@@ -45,6 +45,7 @@ interface Ripple {
 /** Expanding rings for the active skills, combo finishers, parries and defeated elites. */
 export class EchoRipples {
   private ripples: Ripple[] = [];
+  public maxRipples = FULL_EFFECTS.maxRipples;
 
   /** radius is in pixels; the outer edge ends where the skill stops hitting. */
   public spawnArt(archetype: ArchetypeTag, x: number, y: number, radius: number): void {
@@ -152,7 +153,7 @@ export class EchoRipples {
   }
 
   private add(ripple: Omit<Ripple, 'age'>): void {
-    if (this.ripples.length >= MAX_RIPPLES) this.ripples.shift();
     this.ripples.push({ ...ripple, age: 0 });
+    if (this.ripples.length > this.maxRipples) this.ripples.splice(0, this.ripples.length - this.maxRipples);
   }
 }

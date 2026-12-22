@@ -265,6 +265,7 @@ export class Game {
     this.reducedEffects = reduced;
     this.effectsBudget = reduced ? REDUCED_EFFECTS : FULL_EFFECTS;
     this.effects.maxPopups = this.effectsBudget.maxPopups;
+    this.ripples.maxRipples = this.effectsBudget.maxRipples;
     this.renderer.setReducedEffects(reduced);
   }
 
