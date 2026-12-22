@@ -18,7 +18,7 @@ import {
   STAGGER_PER_HIT,
 } from './config/bosses.config';
 import { GAUNTLET_HEAL_RATIO, GAUNTLET_MODE_ID, GAUNTLET_MODIFIERS } from './config/gauntlet.config';
-import { getBossDisplayName, type ArchetypeTag, type StageId } from './config/monsters.config';
+import { getBossDisplayName, STAGE_ARENA_GIMMICKS, type ArchetypeTag, type StageId } from './config/monsters.config';
 import { ArchetypeStance } from './game/archetypeStance';
 import { ArenaGimmick } from './game/arenaGimmick';
 import {
@@ -30,6 +30,7 @@ import {
   staggerBoss,
   updateLockOn,
 } from './game/bossStateMachine';
+import { evaluateBadges, getBoonCards } from './game/boonAndBadges';
 import { BEAM_RADIUS, CombatEffects } from './game/combatEffects';
 import { ComboChain } from './game/comboChain';
 import { EchoBuffs, type EchoBuffEntry } from './game/echoBuffs';
@@ -57,6 +58,7 @@ import {
   ZoneId,
 } from './types';
 import { ARCHETYPE_ORDER, hitTestBossHud, sliderLevelAt, type BossHudHit } from './ui/bossHudOverlay';
+import { hitTestBoonDraft } from './ui/boonDraftOverlay';
 import { hitTestEchoBuffPanel, type EchoBuffHit } from './ui/echoBuffPanel';
 import { hitTestGauntletResult, type GauntletResultAction } from './ui/gauntletResultCard';
 import { hitTestGauntletSetup, hitTestGauntletTitleButton, type GauntletSetupHit } from './ui/gauntletSetupScreen';
@@ -143,6 +145,7 @@ export class Game {
   private gauntlet: GauntletRun | null = null;
   private gauntletSummary: GauntletSummary | null = null;
   private gauntletResultShownAt = 0;
+  private boonDraftShownAt = 0;
   /** The Echo Anomaly's weakness the player was last told about. */
   private announcedWeakness: ArchetypeTag | undefined;
 
@@ -220,6 +223,7 @@ export class Game {
 
   private resetCampaign(): void {
     this.gauntlet = null;
+    this.buffs.setBoons([]);
     this.world = createWorld();
     this.currentZoneId = 'zone1';
     this.player = new Player();
@@ -425,6 +429,12 @@ export class Game {
         if (action) this.chooseGauntletResultAction(action);
         return;
       }
+      if (this.state === 'BOON_DRAFT' && this.gauntlet) {
+        e.preventDefault();
+        const point = this.toViewPoint(e);
+        this.pickBoon(this.gauntlet, hitTestBoonDraft(point.x, point.y, this.gauntlet.boons.choices.length, VIEW_W, VIEW_H));
+        return;
+      }
       if (this.state === 'GAME_OVER') {
         e.preventDefault();
         this.respawnAtShrine();
@@ -588,6 +598,11 @@ export class Game {
       else if (code === 'KeyE') this.pressGauntletSetup({ kind: 'anomaly' });
       else if (code === 'Enter') this.pressGauntletSetup({ kind: 'start' });
       else if (code === 'Escape') this.pressGauntletSetup({ kind: 'back' });
+      return;
+    }
+
+    if (this.state === 'BOON_DRAFT') {
+      if (this.gauntlet) this.pickBoon(this.gauntlet, ['Digit1', 'Digit2', 'Digit3'].indexOf(code));
       return;
     }
 
@@ -767,6 +782,7 @@ export class Game {
       stageClear: this.state === 'STAGE_CLEAR' ? this.stageClear : null,
       gauntlet: this.gauntlet,
       gauntletSummary: this.state === 'GAUNTLET_RESULT' ? this.gauntletSummary : null,
+      boonCards: this.state === 'BOON_DRAFT' && this.gauntlet ? getBoonCards(this.gauntlet.boons, this.buffs) : null,
       gauntletOptions: this.gauntletOptions,
       gauntletRecord: this.gauntletRecords.get(this.gauntletOptions.modifier.id),
       audio: this.audio,
@@ -843,6 +859,7 @@ export class Game {
 
     this.playTime += dt;
     this.stageStats.elapsedSeconds += dt;
+    if (this.getActiveBoss()) this.stageStats.fightSeconds += dt;
     if (this.stageClearTimer <= 0) this.gauntlet?.update(dt);
     this.combo.update(dt);
     this.stance.update(dt);
@@ -1258,7 +1275,7 @@ export class Game {
   }
 
   private get staggerGain(): number {
-    return this.gauntlet?.options.modifier.staggerGainMult ?? 1;
+    return (this.gauntlet?.options.modifier.staggerGainMult ?? 1) * (1 + this.buffs.modifiers.staggerGain);
   }
 
   private addStagger(boss: Enemy, amount: number): void {
@@ -1300,6 +1317,11 @@ export class Game {
       totalSwitches: countSwitches(this.stageStats),
       waveMobsDefeated: this.waveMobs.defeated,
       rank: getStageRank(this.stageStats),
+      badges: evaluateBadges('stage', {
+        hazardHits: STAGE_ARENA_GIMMICKS[stage as StageId] ? this.stageStats.hazardHitsTaken : null,
+        finishers: this.stageStats.finishers,
+        fightSeconds: this.stageStats.fightSeconds,
+      }),
       newBuff,
     };
   }
@@ -1367,6 +1389,18 @@ export class Game {
       this.finishGauntlet(run);
       return;
     }
+    run.boons.roll();
+    this.boonDraftShownAt = performance.now();
+    this.audio.playShrine();
+    this.state = 'BOON_DRAFT';
+  }
+
+  /** Takes a boon, then heals the player and starts the next boss. */
+  private pickBoon(run: GauntletRun, index: number): void {
+    if (performance.now() - this.boonDraftShownAt < STAGE_CLEAR_INPUT_LOCK_MS || !run.boons.pick(index)) return;
+    this.buffs.setBoons(run.boons.picked.map((boon) => boon.modifiers));
+    this.player.applyBoons(this.buffs.modifiers.moveSpeed, this.buffs.modifiers.maxHp);
+    this.state = 'PLAYING';
     run.round++;
     this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * GAUNTLET_HEAL_RATIO));
     this.startGauntletRound(run);
@@ -1388,6 +1422,7 @@ export class Game {
       finishers,
       rank,
       previousBest,
+      badges: isCompleted ? run.getBadges() : [],
       newRecords: rank && this.gauntletRecords.submit(modifier.id, rank, elapsedSeconds, finishers),
     };
     this.audio.setBossMode(false);
@@ -1959,7 +1994,10 @@ export class Game {
     const knockDir = cx >= this.arena.centerX ? 1 : -1;
     const dodgeStagger = HAZARD_DODGE_STAGGER + this.buffs.modifiers.dodgeStagger;
     const result = this.resolveShotHit(cx, cy, knockDir, this.arena.hazardDamage, dodgeStagger);
-    if (result === 'hit') return;
+    if (result === 'hit') {
+      this.stageStats.hazardHitsTaken++;
+      return;
+    }
     this.stageStats.hazardsDodged++;
     this.arena.showDodge(result === 'perfect' ? Math.round(dodgeStagger * this.staggerGain) : 0);
     this.audio.playHazardDodged();

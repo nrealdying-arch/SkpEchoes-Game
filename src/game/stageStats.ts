@@ -1,5 +1,6 @@
 import type { ArchetypeTag } from '../config/monsters.config';
 import type { ZoneId } from '../types';
+import type { BadgeEvaluation } from './boonAndBadges';
 import type { EchoBuffEntry } from './echoBuffs';
 
 export type StageRank = 'S' | 'A' | 'B' | 'C';
@@ -7,11 +8,14 @@ export type StageRank = 'S' | 'A' | 'B' | 'C';
 /** What the player did in one attempt at a stage. */
 export interface StageStats {
   hazardsDodged: number;
+  hazardHitsTaken: number;
   perfectDodges: number;
   staggers: number;
   finishers: number;
   switches: Record<ArchetypeTag, number>;
   elapsedSeconds: number;
+  /** The part of elapsedSeconds spent fighting the boss. */
+  fightSeconds: number;
 }
 
 export interface StageClearSummary extends StageStats {
@@ -23,6 +27,7 @@ export interface StageClearSummary extends StageStats {
   totalSwitches: number;
   waveMobsDefeated: number;
   rank: StageRank;
+  badges: readonly BadgeEvaluation[];
   /** The boss's buff, the first time it is beaten. */
   newBuff: EchoBuffEntry | null;
 }
@@ -30,11 +35,13 @@ export interface StageClearSummary extends StageStats {
 export function createStageStats(): StageStats {
   return {
     hazardsDodged: 0,
+    hazardHitsTaken: 0,
     perfectDodges: 0,
     staggers: 0,
     finishers: 0,
     switches: { heavy: 0, mobility: 0, scan: 0 },
     elapsedSeconds: 0,
+    fightSeconds: 0,
   };
 }
 

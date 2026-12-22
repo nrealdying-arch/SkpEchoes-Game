@@ -1,10 +1,11 @@
 import type { GauntletSummary } from '../game/echoGauntlet';
+import { BADGE_CHIP_H, drawBadgeChips } from './badgeChips';
 import { RANK_COLOR } from './stageClearCard';
 
 export type GauntletResultAction = 'retry' | 'setup' | 'campaign';
 
 const CARD_W = 720;
-const CARD_H = 470;
+const CARD_H = 530;
 const PADDING = 32;
 const BUTTON_H = 64;
 const BUTTON_GAP = 14;
@@ -124,6 +125,15 @@ export function renderGauntletResultCard(
     ctx.font = '700 15px system-ui, sans-serif';
     ctx.fillText(isNew ? `★ NEW BEST${best ? ` (was ${best})` : ''}` : `BEST ${best ?? '-'}`, centerX, statsY + 92);
   });
+
+  const badgesY = statsY + 128;
+  if (completed) {
+    drawBadgeChips(ctx, summary.badges, left, badgesY, CARD_W - PADDING * 2);
+  } else {
+    ctx.fillStyle = '#a9b6cc';
+    ctx.font = '600 16px system-ui, sans-serif';
+    ctx.fillText('Beat every boss of the run to earn badges', x + CARD_W / 2, badgesY + BADGE_CHIP_H / 2 + 6);
+  }
 
   BUTTONS.forEach(({ action, label, key }, i) => {
     const primary = action === 'retry';

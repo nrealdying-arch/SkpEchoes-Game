@@ -9,6 +9,7 @@ import { getCurrentWeakness, getTelegraphCue, getTelegraphProgress, LOCK_ON_FREE
 import type { CombatEffects } from './game/combatEffects';
 import type { ComboChain } from './game/comboChain';
 import type { EchoBuffs } from './game/echoBuffs';
+import { describeBoonEffects, type BoonCard } from './game/boonAndBadges';
 import type { GauntletRecord } from './game/gauntletRecords';
 import type { GauntletOptions, GauntletRun, GauntletSummary } from './game/echoGauntlet';
 import type { WaveMobManager } from './game/waveMobManager';
@@ -32,6 +33,7 @@ import {
 } from './types';
 import { ARCHETYPE_ACCENT, getBossHudBottom, renderBossHud } from './ui/bossHudOverlay';
 import { renderEchoBuffPanel } from './ui/echoBuffPanel';
+import { renderBoonDraft } from './ui/boonDraftOverlay';
 import { renderGauntletResultCard } from './ui/gauntletResultCard';
 import { renderGauntletSetup, renderGauntletTitleButton } from './ui/gauntletSetupScreen';
 import { renderStageClearCard } from './ui/stageClearCard';
@@ -60,6 +62,8 @@ export interface RenderContextData {
   stageClear: StageClearSummary | null;
   gauntlet: GauntletRun | null;
   gauntletSummary: GauntletSummary | null;
+  /** The boons to choose from, while the player chooses one. */
+  boonCards: BoonCard[] | null;
   gauntletOptions: GauntletOptions;
   gauntletRecord: GauntletRecord | null;
   audio: SoundEngine;
@@ -207,6 +211,7 @@ export class GameRenderer {
     if (data.state === 'PAUSED') this.renderPauseOverlay(ctx, data);
     else if (data.state === 'GAME_OVER') this.renderGameOverOverlay(ctx, data.time);
     else if (data.stageClear) renderStageClearCard(ctx, data.stageClear, VIEW_W, VIEW_H);
+    else if (data.boonCards) renderBoonDraft(ctx, data.boonCards, VIEW_W, VIEW_H, data.compact);
     else if (data.gauntletSummary) renderGauntletResultCard(ctx, data.gauntletSummary, VIEW_W, VIEW_H);
     else if (data.state === 'VICTORY') this.renderVictoryOverlay(ctx, data);
 
@@ -1648,6 +1653,12 @@ export class GameRenderer {
     ctx.fillStyle = '#fdf3dc';
     ctx.font = '700 40px Cinzel, serif';
     ctx.fillText('PAUSED', VIEW_W / 2, 168);
+    ctx.fillStyle = '#7dd3fc';
+    ctx.font = '600 18px system-ui, sans-serif';
+    gauntlet?.boons.picked.forEach(({ title, modifiers }, i) => {
+      const effects = describeBoonEffects(modifiers).map((effect) => effect.text);
+      ctx.fillText(`${title}: ${effects.join(' • ')}`, VIEW_W / 2, 84 + i * 28, VIEW_W - 260);
+    });
     // The touch buttons for these cover the hint on phones
     if (compact) return;
     ctx.fillStyle = '#f5c368';

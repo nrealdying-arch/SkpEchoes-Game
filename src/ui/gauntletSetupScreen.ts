@@ -34,7 +34,7 @@ const RULES = [
   `${GAUNTLET_BOSS_COUNT} random bosses in a row; the last is from stages 7-9`,
   `Each next boss: +${percent(HP_STEP_PER_BOSS)} HP, +${percent(SPEED_STEP_PER_BOSS)} speed`,
   'Harder modifiers fill the stagger bar faster and score higher',
-  `Beating a boss restores ${percent(GAUNTLET_HEAL_RATIO)} of your health`,
+  `Between bosses: restore ${percent(GAUNTLET_HEAL_RATIO)} health and pick a boon`,
   'One fall ends the run',
 ];
 

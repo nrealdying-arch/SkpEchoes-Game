@@ -19,6 +19,14 @@ export interface BuffModifiers {
   zoneStagger: number;
   /** Extra stagger for a perfect dodge of an arena pulse. */
   dodgeStagger: number;
+  /** 0.22 shortens the active skills' cooldowns by 22%. */
+  skillCooldownReduction: number;
+  /** 0.35 raises all stagger the player adds by 35%. */
+  staggerGain: number;
+  /** Added to the hero's move speed multiplier. */
+  moveSpeed: number;
+  /** -0.12 lowers maximum HP by 12%. */
+  maxHp: number;
 }
 
 const NO_MODIFIERS: BuffModifiers = {
@@ -29,9 +37,35 @@ const NO_MODIFIERS: BuffModifiers = {
   scanStagger: 0,
   zoneStagger: 0,
   dodgeStagger: 0,
+  skillCooldownReduction: 0,
+  staggerGain: 0,
+  moveSpeed: 0,
+  maxHp: 0,
 };
-const MAX_SWITCH_COOLDOWN_REDUCTION = 0.55;
-const MAX_HAZARD_DAMAGE_REDUCTION = 0.65;
+/** The most that boss buffs and boons can reach together. */
+const MODIFIER_LIMITS: Partial<BuffModifiers> = {
+  switchCooldownReduction: 0.55,
+  skillCooldownReduction: 0.55,
+  hazardDamageReduction: 0.65,
+  finisherDamage: 0.5,
+  staggerGain: 0.5,
+  moveSpeed: 0.45,
+};
+const LOWEST_MAX_HP = -0.35;
+/** Boss buffs that speed up switching speed up the active skills by this share. */
+const SWITCH_TO_SKILL_COOLDOWN = 0.5;
+const MODIFIER_KEYS = Object.keys(NO_MODIFIERS) as (keyof BuffModifiers)[];
+
+/** Adds modifiers together and applies the limits. */
+function combineModifiers(sources: readonly Partial<BuffModifiers>[]): BuffModifiers {
+  const total = { ...NO_MODIFIERS };
+  for (const key of MODIFIER_KEYS) {
+    const sum = sources.reduce((acc, source) => acc + (source[key] ?? 0), 0);
+    total[key] = Math.min(MODIFIER_LIMITS[key] ?? Infinity, sum);
+  }
+  total.maxHp = Math.max(LOWEST_MAX_HP, total.maxHp);
+  return total;
+}
 
 interface EchoBuffSpec {
   name: string;
@@ -95,10 +129,13 @@ function loadStages(key: string): StageId[] | null {
 export class EchoBuffs {
   private unlocked = new Set(loadStages(UNLOCKED_STORAGE_KEY));
   private equipped = new Set(loadStages(EQUIPPED_STORAGE_KEY) ?? this.unlocked);
+  private bossTotal: BuffModifiers = NO_MODIFIERS;
+  private boons: readonly Partial<BuffModifiers>[] = [];
   /** Unlocked buffs in stage order. */
   public entries: readonly EchoBuffEntry[] = [];
-  /** The equipped buffs added together. */
+  /** The equipped buffs and the run's boons added together. */
   public modifiers: Readonly<BuffModifiers> = NO_MODIFIERS;
+  /** The equipped buffs alone. */
   public totalEffects = '';
 
   constructor() {
@@ -134,6 +171,19 @@ export class EchoBuffs {
     return equip;
   }
 
+  /** Replaces the boons that add to the buffs. They are not saved and can't be switched off. */
+  public setBoons(boons: readonly Partial<BuffModifiers>[]): void {
+    this.boons = boons;
+    this.refresh();
+  }
+
+  /** What more modifiers would add on top of the current ones, within the limits. */
+  public getGain(extra: Partial<BuffModifiers>): BuffModifiers {
+    const gain = combineModifiers([this.bossTotal, ...this.boons, extra]);
+    for (const key of MODIFIER_KEYS) gain[key] -= this.modifiers[key];
+    return gain;
+  }
+
   private save(): void {
     savePreference(UNLOCKED_STORAGE_KEY, [...this.unlocked]);
     savePreference(EQUIPPED_STORAGE_KEY, [...this.equipped]);
@@ -148,15 +198,11 @@ export class EchoBuffs {
       equipped: this.equipped.has(stage),
     }));
 
-    const total = { ...NO_MODIFIERS };
-    for (const { stage, equipped } of this.entries) {
-      if (!equipped) continue;
-      const { modifiers } = ECHO_BUFFS[stage];
-      for (const key of Object.keys(modifiers) as (keyof BuffModifiers)[]) total[key] += modifiers[key] ?? 0;
-    }
-    total.switchCooldownReduction = Math.min(MAX_SWITCH_COOLDOWN_REDUCTION, total.switchCooldownReduction);
-    total.hazardDamageReduction = Math.min(MAX_HAZARD_DAMAGE_REDUCTION, total.hazardDamageReduction);
-    this.modifiers = total;
-    this.totalEffects = describeModifiers(total);
+    this.bossTotal = combineModifiers(
+      this.entries.filter((entry) => entry.equipped).map((entry) => ECHO_BUFFS[entry.stage].modifiers)
+    );
+    this.totalEffects = describeModifiers(this.bossTotal);
+    this.bossTotal.skillCooldownReduction = this.bossTotal.switchCooldownReduction * SWITCH_TO_SKILL_COOLDOWN;
+    this.modifiers = combineModifiers([this.bossTotal, ...this.boons]);
   }
 }

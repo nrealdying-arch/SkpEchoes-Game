@@ -40,6 +40,8 @@ export class Player {
 
   public hp = 100;
   public maxHp = 100;
+  /** Raised by boons during a gauntlet run. */
+  private moveSpeedMult = 1;
   public energy = 100;
   public maxEnergy = 100;
 
@@ -93,6 +95,13 @@ export class Player {
     this.energy = this.maxEnergy;
     this.hasDash = this.characterDef.startsWithDash;
     this.shieldTimer = 0;
+  }
+
+  /** Both are added to 1 and multiply the hero's own values. */
+  public applyBoons(moveSpeed: number, maxHp: number): void {
+    this.moveSpeedMult = 1 + moveSpeed;
+    this.maxHp = Math.round(this.characterDef.maxHp * (1 + maxHp));
+    this.hp = Math.min(this.hp, this.maxHp);
   }
 
   public get cx(): number {
@@ -263,7 +272,7 @@ export class Player {
     } else if (this.hurtTimer > 0) {
       this.vx *= Math.pow(0.08, dt);
     } else {
-      const targetVx = moveDir * this.characterDef.moveSpeed;
+      const targetVx = moveDir * this.characterDef.moveSpeed * this.moveSpeedMult;
       const accel = this.grounded ? 2600 : 1850;
       if (this.vx < targetVx) this.vx = Math.min(targetVx, this.vx + accel * dt);
       else if (this.vx > targetVx) this.vx = Math.max(targetVx, this.vx - accel * dt);

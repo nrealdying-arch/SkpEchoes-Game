@@ -1,10 +1,11 @@
 import type { StageClearSummary, StageRank } from '../game/stageStats';
+import { drawBadgeChips } from './badgeChips';
 import { fillWrapped } from './fillWrapped';
 
 export type StageClearAction = 'retry' | 'stay' | 'next';
 
 const CARD_W = 560;
-const CARD_H = 412;
+const CARD_H = 470;
 const PADDING = 28;
 const BUTTON_H = 60;
 const BUTTON_GAP = 12;
@@ -122,13 +123,15 @@ export function renderStageClearCard(
   ctx.font = '600 14px system-ui, sans-serif';
   ctx.fillText(`Switches: Heavy ${heavy} • Mobility ${mobility} • Scan ${scan}`, left, y + 234);
 
+  drawBadgeChips(ctx, summary.badges, left, y + 250, CARD_W - PADDING * 2);
+
   if (summary.newBuff) {
     ctx.fillStyle = '#7dd3fc';
     ctx.font = '700 14px system-ui, sans-serif';
-    ctx.fillText(`NEW BUFF: ${summary.newBuff.name}`, left, y + 264);
+    ctx.fillText(`NEW BUFF: ${summary.newBuff.name}`, left, y + 322);
     ctx.fillStyle = '#cbd5e1';
     ctx.font = '600 13px system-ui, sans-serif';
-    fillWrapped(ctx, summary.newBuff.effects, left, y + 284, CARD_W - PADDING * 2, 18);
+    fillWrapped(ctx, summary.newBuff.effects, left, y + 342, CARD_W - PADDING * 2, 18);
   }
 
   ctx.textAlign = 'center';
