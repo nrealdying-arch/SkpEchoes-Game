@@ -134,8 +134,10 @@ body {
 
 #mobile-pause-actions {
   position: fixed;
-  bottom: max(28px, env(safe-area-inset-bottom));
+  bottom: max(20px, env(safe-area-inset-bottom));
   left: 50%;
+  width: max-content;
+  max-width: 100vw;
   transform: translateX(-50%);
   z-index: 38;
   display: flex;
@@ -432,5 +434,13 @@ body {
     width: 34px;
     height: 34px;
     font-size: 14px;
+  }
+  .pill-btn {
+    padding: 8px 14px;
+    font-size: 11px;
+  }
+  #mobile-pause-actions {
+    bottom: max(8px, env(safe-area-inset-bottom));
+    gap: 8px;
   }
 }
