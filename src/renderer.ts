@@ -43,6 +43,7 @@ import { renderBoonDraft } from './ui/boonDraftOverlay';
 import { renderGauntletResultCard } from './ui/gauntletResultCard';
 import { renderGauntletSetup, renderGauntletTitleButton } from './ui/gauntletSetupScreen';
 import { renderStageClearCard } from './ui/stageClearCard';
+import { drawScaledCard } from './ui/cardScale';
 
 export interface RenderContextData {
   state: GameState;
@@ -100,6 +101,8 @@ export interface RenderContextData {
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
 const HP_PER_VESSEL = 20;
+/** Keeps the zone name and counters at the top right clear of the boss HUD and the stage progress row. */
+const TOP_RIGHT_MAX_W = 300;
 
 const INTRO_SLIDES = [
   {
@@ -236,11 +239,12 @@ export class GameRenderer {
       ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     }
 
+    const { stageClear, gauntletSummary, compact } = data;
     if (data.state === 'PAUSED') this.renderPauseOverlay(ctx, data);
     else if (data.state === 'GAME_OVER') this.renderGameOverOverlay(ctx, data.time);
-    else if (data.stageClear) renderStageClearCard(ctx, data.stageClear, VIEW_W, VIEW_H);
+    else if (stageClear) drawScaledCard(ctx, compact, () => renderStageClearCard(ctx, stageClear, VIEW_W, VIEW_H));
     else if (data.boonCards) renderBoonDraft(ctx, data.boonCards, VIEW_W, VIEW_H, data.compact);
-    else if (data.gauntletSummary) renderGauntletResultCard(ctx, data.gauntletSummary, VIEW_W, VIEW_H);
+    else if (gauntletSummary) drawScaledCard(ctx, compact, () => renderGauntletResultCard(ctx, gauntletSummary, VIEW_W, VIEW_H));
     else if (data.state === 'VICTORY') this.renderVictoryOverlay(ctx, data);
 
     ctx.restore();
@@ -1640,18 +1644,19 @@ export class GameRenderer {
     ctx.fillStyle = 'rgba(232, 236, 248, 0.88)';
     ctx.font = '600 14px Cinzel, serif';
     // Long zone names would run into the boss HUD
-    if (!boss) ctx.fillText(data.zone.name.toUpperCase(), VIEW_W - 118, 36);
+    if (!boss) ctx.fillText(data.zone.name.toUpperCase(), VIEW_W - 118, 36, TOP_RIGHT_MAX_W);
 
     ctx.fillStyle = '#67d8e8';
     ctx.font = '15px "Cormorant Garamond", serif';
     ctx.fillText(
       `Echoes Awakened: ${data.memoriesCollected} / ${data.totalMemories}   •   [P] Pause   •   [M] ${data.muted ? 'Muted' : 'Audio'}`,
       VIEW_W - 118,
-      57
+      57,
+      TOP_RIGHT_MAX_W
     );
 
     // Zone arrival atmospheric nameplate banner
-    if (data.zoneBannerTimer > 0) {
+    if (data.zoneBannerTimer > 0 && !boss) {
       const a = Math.min(1, data.zoneBannerTimer * 1.4, (3.2 - data.zoneBannerTimer) * 2.2);
       ctx.save();
       ctx.globalAlpha = Math.max(0, Math.min(1, a));

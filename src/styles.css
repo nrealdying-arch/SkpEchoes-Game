@@ -45,10 +45,11 @@ body {
 
 #game-canvas {
   display: block;
-  width: 100%;
-  height: 100%;
-  max-width: calc(100dvh * 16 / 9);
-  max-height: calc(100dvw * 9 / 16);
+  /* Centred, so it needs the wider side's inset on both sides to stay clear of a notch */
+  --free-w: calc(100dvw - 2 * max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)));
+  --free-h: calc(100dvh - 2 * env(safe-area-inset-top, 0px));
+  width: min(var(--free-w), calc(var(--free-h) * 16 / 9));
+  height: min(var(--free-h), calc(var(--free-w) * 9 / 16));
   box-shadow: 0 0 60px rgba(0, 0, 0, 0.9), 0 0 2px rgba(245, 195, 104, 0.25);
   background: #070a14;
   cursor: default;
@@ -360,7 +361,8 @@ body {
 
 #archetype-cluster {
   position: fixed;
-  top: max(112px, calc(env(safe-area-inset-top) + 96px));
+  /* Follows the screen height, between the utility buttons and the action buttons */
+  top: clamp(112px, calc(env(safe-area-inset-top, 0px) + 30dvh), 216px);
   right: max(16px, env(safe-area-inset-right));
   display: flex;
   gap: 6px;
@@ -391,6 +393,20 @@ body {
 @media (max-width: 1100px) {
   #top-utility-bar {
     flex-direction: column;
+  }
+}
+
+/* Phones in landscape, about 360 to 440px tall */
+@media (orientation: landscape) and (max-height: 440px) {
+  #archetype-cluster {
+    top: clamp(96px, calc(env(safe-area-inset-top, 0px) + 29dvh), 128px);
+  }
+}
+
+/* 16:9 landscape from 960x540 up */
+@media (orientation: landscape) and (min-height: 500px) {
+  #archetype-cluster {
+    top: clamp(150px, calc(env(safe-area-inset-top, 0px) + 30dvh), 216px);
   }
 }
 
