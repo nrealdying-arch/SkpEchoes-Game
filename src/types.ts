@@ -1,6 +1,6 @@
 import type { ArchetypeTag, StageMobSpawnSpec } from './config/monsters.config';
 
-export type GameState = 'LOADING' | 'TITLE' | 'INTRO' | 'PLAYING' | 'PAUSED' | 'GAME_OVER' | 'STAGE_CLEAR' | 'VICTORY';
+export type GameState = 'LOADING' | 'TITLE' | 'INTRO' | 'PLAYING' | 'PAUSED' | 'GAME_OVER' | 'STAGE_CLEAR' | 'VICTORY' | 'GAUNTLET_SETUP' | 'GAUNTLET_RESULT';
 
 export type ZoneId = 'zone1' | 'zone2' | 'zone3' | 'zone4' | 'zone5' | 'zone6' | 'zone7' | 'zone8' | 'zone9';
 
@@ -234,6 +234,10 @@ export interface Enemy {
   windUpSeconds?: number;
   /** Where a boss's locked shot is aimed; set only while it winds that shot up. */
   lockOn?: { x: number; y: number };
+  /** Multiplies a gauntlet boss's movement and shot speed. */
+  tempo?: number;
+  /** Set on the Echo Anomaly: the weakness of each phase, in order. */
+  weaknessByPhase?: ArchetypeTag[];
 }
 
 export interface Projectile {

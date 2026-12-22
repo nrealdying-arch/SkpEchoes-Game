@@ -1,9 +1,9 @@
 import { MAX_STAGGER, STAGGERED_DAMAGE } from '../config/bosses.config';
-import { getBossWeakness, type ArchetypeTag, type StageId } from '../config/monsters.config';
+import type { ArchetypeTag, StageId } from '../config/monsters.config';
 import type { AudioChannel, SoundEngine } from '../audio';
 import type { ArchetypeStance } from '../game/archetypeStance';
 import type { ArenaGimmick } from '../game/arenaGimmick';
-import { getStaggeredDamage } from '../game/bossStateMachine';
+import { getBossPhaseIndex, getCurrentWeakness, getPhaseThresholds, getStaggeredDamage } from '../game/bossStateMachine';
 import type { CombatEffects, CombatPopup } from '../game/combatEffects';
 import type { ComboChain } from '../game/comboChain';
 import { ECHO_ART_ORDER, type EchoArtsSnapshot } from '../game/echoArts';
@@ -11,8 +11,10 @@ import { ELITE_MOB_SPECS, type EliteMobKind } from '../game/eliteMobs';
 import type { ResonanceGauge } from '../game/resonanceGauge';
 import type { EchoBuffs } from '../game/echoBuffs';
 import { GATE_OPEN_SECONDS, type StageBeatPhase, type StagePacingController } from '../game/stagePacing';
+import type { GauntletRun } from '../game/echoGauntlet';
 import type { WaveMobManager } from '../game/waveMobManager';
 import type { EchoBuffHit } from './echoBuffPanel';
+import { formatRunTime } from './gauntletResultCard';
 import type { Enemy } from '../types';
 
 const BAR_WIDTH = 440;
@@ -42,6 +44,8 @@ const SLIDERS: readonly { channel: AudioChannel; label: string; color: string }[
   { channel: 'bgm', label: 'BGM', color: '#38bdf8' },
   { channel: 'sfx', label: 'SFX', color: '#facc15' },
 ];
+/** Space the small mob counter takes at the right of the status row on phones. */
+const COMPACT_MOBS_W = 120;
 const LABEL_FONT = '600 12px system-ui, sans-serif';
 
 export const ARCHETYPE_ORDER: readonly ArchetypeTag[] = ['heavy', 'mobility', 'scan'];
@@ -66,6 +70,7 @@ export interface BossHudData {
   combo: ComboChain;
   buffs: EchoBuffs;
   waveMobs: WaveMobManager;
+  gauntlet: GauntletRun | null;
   echoArts: EchoArtsSnapshot;
   resonance: ResonanceGauge;
   pacing: StagePacingController;
@@ -74,7 +79,12 @@ export interface BossHudData {
 }
 
 /** Rows below the combo row, each placed under the ones that show. */
-function getRows({ buffs, arena, compact }: Pick<BossHudData, 'buffs' | 'arena' | 'compact'>) {
+function getRows({
+  buffs,
+  arena,
+  compact,
+  gauntlet = null,
+}: Pick<BossHudData, 'buffs' | 'arena' | 'compact'> & Partial<Pick<BossHudData, 'gauntlet'>>) {
   let y = COMBO_Y + ROW_H + ROW_GAP;
   const place = (shown: boolean, height: number): number | null => {
     if (!shown) return null;
@@ -89,7 +99,9 @@ function getRows({ buffs, arena, compact }: Pick<BossHudData, 'buffs' | 'arena' 
   const mobY = place(!compact, ROW_H);
   const artsY = place(!compact, ART_H);
   const gaugeY = place(true, GAUGE_H);
-  return { chipY, buffTotalY, zoneY, mobY, artsY, gaugeY, bottom: y };
+  // Last, so the rows with buttons sit where they do in the campaign
+  const gauntletY = place(gauntlet !== null, ROW_H);
+  return { chipY, buffTotalY, zoneY, mobY, artsY, gaugeY, gauntletY, bottom: y };
 }
 
 export function getBossHudBottom(data: BossHudData): number {
@@ -159,12 +171,12 @@ export function renderBossHud(
   boss: Enemy | undefined,
   data: BossHudData
 ): void {
-  const { camX, camY, time, effects, stance, audio, arena, combo, buffs, waveMobs, pacing } = data;
+  const { camX, camY, time, effects, stance, audio, arena, combo, buffs, waveMobs, gauntlet, pacing } = data;
   ctx.save();
   if (boss) {
     drawBars(ctx, viewW, time, boss);
-    drawArchetypes(ctx, viewW, boss, getBossWeakness((boss.bossVariant ?? 3) as StageId), stance);
-    drawStaggerStatus(ctx, viewW, boss, stance);
+    drawArchetypes(ctx, viewW, boss, getCurrentWeakness(boss), stance);
+    drawStaggerStatus(ctx, viewW, boss, stance, data.compact);
     drawMuteButton(ctx, getMuteX(viewW), audio.muted);
     drawVolumeSliders(ctx, viewW, audio);
     drawComboChain(ctx, viewW, combo);
@@ -175,6 +187,7 @@ export function renderBossHud(
     drawWaveMobs(ctx, viewW, rows.mobY, waveMobs);
     if (rows.artsY !== null) drawEchoArts(ctx, viewW, rows.artsY, data.echoArts);
     if (rows.gaugeY !== null) drawResonance(ctx, viewW, rows.gaugeY, data.resonance);
+    if (gauntlet && rows.gauntletY !== null) drawGauntletProgress(ctx, viewW, rows.gauntletY, gauntlet, data.compact);
   } else if (pacing.phase !== 'cleared') {
     drawStagePacing(ctx, viewW, pacing);
     if (pacing.phase === 'gate') drawArchetypes(ctx, viewW, undefined, pacing.spec.gateHintArchetype, stance);
@@ -195,13 +208,14 @@ function drawBars(ctx: CanvasRenderingContext2D, viewW: number, time: number, bo
   ctx.fillRect(x, BAR_Y + 18, BAR_WIDTH, 8);
   ctx.fillStyle = '#f43f5e';
   ctx.fillRect(x, BAR_Y, BAR_WIDTH * Math.max(0, boss.hp / boss.maxHp), 14);
+  if (boss.weaknessByPhase) drawPhaseMarks(ctx, x, boss);
   ctx.fillStyle = staggered ? '#facc15' : '#38bdf8';
   ctx.fillRect(x, BAR_Y + 18, BAR_WIDTH * (staggered ? 1 : stagger / MAX_STAGGER), 8);
 
   ctx.textAlign = 'left';
   ctx.fillStyle = '#e2e8f0';
   ctx.font = '600 14px Cinzel, serif';
-  ctx.fillText((boss.bossName ?? '').toUpperCase(), x, BAR_Y + 44);
+  ctx.fillText((boss.bossName ?? '').toUpperCase(), x, BAR_Y + 44, BAR_WIDTH - (staggered ? 180 : 125));
   if (!staggered) {
     ctx.textAlign = 'right';
     ctx.font = LABEL_FONT;
@@ -276,20 +290,30 @@ function drawArchetypes(
   });
 }
 
-function drawStaggerStatus(ctx: CanvasRenderingContext2D, viewW: number, boss: Enemy, stance: ArchetypeStance): void {
+function drawStaggerStatus(
+  ctx: CanvasRenderingContext2D,
+  viewW: number,
+  boss: Enemy,
+  stance: ArchetypeStance,
+  compact: boolean
+): void {
   const left = getBarX(viewW);
   const staggered = boss.aiState === 'stunned';
-  const weakness = getBossWeakness((boss.bossVariant ?? 3) as StageId);
+  const weakness = getCurrentWeakness(boss);
   const damage = getStaggeredDamage(boss, stance.active);
 
-  ctx.textAlign = 'left';
   ctx.font = '700 11px system-ui, sans-serif';
+  if (boss.weaknessByPhase) drawAnomalyStatus(ctx, left + BAR_WIDTH - (compact ? COMPACT_MOBS_W : 0), boss);
   ctx.fillStyle = staggered ? '#facc15' : '#cbd5e1';
-  const weaknessNote = weakness ? ` (WEAKNESS: ${weakness.toUpperCase()})` : '';
+  ctx.textAlign = 'left';
+  const weaknessNote = weakness && !boss.weaknessByPhase ? ` (WEAKNESS: ${weakness.toUpperCase()})` : '';
+  // The anomaly's phase text takes the rest of the row, which phones share with the mob counter
+  const short = compact && boss.weaknessByPhase !== undefined;
+  const weaknessBonusNote = boss.weaknessByPhase ? ' ★' : ' (WEAKNESS BONUS)';
   ctx.fillText(
     staggered
-      ? `ACTIVE STAGGER MULT: ${damage.multiplier.toFixed(2)}x${damage.isWeaknessMatch ? ' (WEAKNESS BONUS)' : ''}`
-      : `STAGGER READY: ${STAGGERED_DAMAGE[stance.active].toFixed(2)}x${weaknessNote}`,
+      ? `${short ? 'CRIT' : 'ACTIVE STAGGER MULT:'} ${damage.multiplier.toFixed(2)}x${damage.isWeaknessMatch ? weaknessBonusNote : ''}`
+      : `${short ? 'STAGGER' : 'STAGGER READY:'} ${STAGGERED_DAMAGE[stance.active].toFixed(2)}x${weaknessNote}`,
     left,
     STATUS_Y
   );
@@ -357,6 +381,46 @@ function drawCheckpointBanner(ctx: CanvasRenderingContext2D, viewW: number, paci
   ctx.fillStyle = '#ecfdf5';
   ctx.fillText(`BOSS GATE CLEAR • ${heal}`, x + w / 2, y + 21);
   ctx.restore();
+}
+
+/** The Echo Anomaly's phase and what it is weak to now, right-aligned beside the stagger multiplier. */
+function drawAnomalyStatus(ctx: CanvasRenderingContext2D, right: number, boss: Enemy): void {
+  const weakness = getCurrentWeakness(boss);
+  if (!weakness) return;
+  const phases = getPhaseThresholds(boss).length;
+  ctx.textAlign = 'right';
+  ctx.fillStyle = ARCHETYPE_ACCENT[weakness];
+  ctx.fillText(`PHASE ${getBossPhaseIndex(boss) + 1}/${phases} • WEAK TO ${weakness.toUpperCase()} ★`, right, STATUS_Y);
+}
+
+/** Marks on the HP bar where the Echo Anomaly's weakness will change. */
+function drawPhaseMarks(ctx: CanvasRenderingContext2D, x: number, boss: Enemy): void {
+  ctx.fillStyle = '#f5e8ff';
+  for (const ratio of getPhaseThresholds(boss).slice(1)) ctx.fillRect(x + BAR_WIDTH * ratio - 1.5, BAR_Y - 3, 3, 20);
+}
+
+/** Which boss of the run this is, the stages drawn and the time so far. Leaving is on the pause screen. */
+function drawGauntletProgress(
+  ctx: CanvasRenderingContext2D,
+  viewW: number,
+  y: number,
+  { options, round, stages, elapsedSeconds }: GauntletRun,
+  compact: boolean
+): void {
+  const left = getBarX(viewW);
+  const progress = `BOSS ${round + 1}/${stages.length}`;
+  const text = compact ? progress : `GAUNTLET ${options.modifier.label}  •  ${progress}  •  STAGES ${stages.join(' › ')}`;
+  ctx.fillStyle = 'rgba(58, 20, 92, 0.82)';
+  ctx.fillRect(left, y, BAR_WIDTH, ROW_H);
+  ctx.strokeStyle = '#c084fc';
+  ctx.lineWidth = 1.3;
+  ctx.strokeRect(left, y, BAR_WIDTH, ROW_H);
+  ctx.font = '700 11px system-ui, sans-serif';
+  ctx.fillStyle = '#f3e8ff';
+  ctx.textAlign = 'left';
+  ctx.fillText(text, left + 8, y + 13);
+  ctx.textAlign = 'right';
+  ctx.fillText(formatRunTime(elapsedSeconds), left + BAR_WIDTH - 8, y + 13);
 }
 
 /** The next hit of the scan, mobility, heavy combo and the time left to land it. */
