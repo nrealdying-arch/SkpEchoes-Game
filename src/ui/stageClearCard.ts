@@ -1,9 +1,10 @@
 import type { StageClearSummary, StageRank } from '../game/stageStats';
+import { fillWrapped } from './fillWrapped';
 
 export type StageClearAction = 'retry' | 'stay' | 'next';
 
 const CARD_W = 560;
-const CARD_H = 356;
+const CARD_H = 412;
 const PADDING = 28;
 const BUTTON_H = 60;
 const BUTTON_GAP = 12;
@@ -98,6 +99,8 @@ export function renderStageClearCard(
     ['Perfect dodges', summary.perfectDodges],
     ['Combo finishers', summary.finishers],
     ['Boss staggers', summary.staggers],
+    ['Wave mobs defeated', summary.waveMobsDefeated],
+    ['Archetype switches', summary.totalSwitches],
   ];
   const columnW = (CARD_W - PADDING * 2 - 32) / 2;
   stats.forEach(([label, value], i) => {
@@ -116,22 +119,16 @@ export function renderStageClearCard(
   const { heavy, mobility, scan } = summary.switches;
   ctx.textAlign = 'left';
   ctx.fillStyle = '#cbd5e1';
-  ctx.font = '600 15px system-ui, sans-serif';
-  ctx.fillText(
-    `Archetype switches ${summary.totalSwitches}  (Heavy ${heavy} • Mobility ${mobility} • Scan ${scan})`,
-    left,
-    y + 212
-  );
+  ctx.font = '600 14px system-ui, sans-serif';
+  ctx.fillText(`Switches: Heavy ${heavy} • Mobility ${mobility} • Scan ${scan}`, left, y + 234);
 
   if (summary.newBuff) {
     ctx.fillStyle = '#7dd3fc';
     ctx.font = '700 14px system-ui, sans-serif';
-    ctx.fillText(
-      `NEW BUFF: ${summary.newBuff.name}  •  ${summary.newBuff.effects}`,
-      left,
-      y + 244,
-      CARD_W - PADDING * 2
-    );
+    ctx.fillText(`NEW BUFF: ${summary.newBuff.name}`, left, y + 264);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '600 13px system-ui, sans-serif';
+    fillWrapped(ctx, summary.newBuff.effects, left, y + 284, CARD_W - PADDING * 2, 18);
   }
 
   ctx.textAlign = 'center';

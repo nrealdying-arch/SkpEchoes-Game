@@ -76,14 +76,14 @@ function describeModifiers(modifiers: Partial<BuffModifiers>): string {
   const percent = (value: number) => `${Math.round(value * 100)}%`;
   const parts = [
     m.finisherDamage && `Finisher +${percent(m.finisherDamage)}`,
-    m.switchCooldownReduction && `Switch cooldown −${percent(m.switchCooldownReduction)}`,
+    m.switchCooldownReduction && `Switch CD −${percent(m.switchCooldownReduction)}`,
     m.scanStepSeconds && `Scan step +${m.scanStepSeconds.toFixed(1)}s`,
-    m.hazardDamageReduction && `Hazard damage −${percent(m.hazardDamageReduction)}`,
-    m.scanStagger && `Scan stagger +${percent(m.scanStagger)}`,
-    m.zoneStagger && `Zone stagger +${percent(m.zoneStagger)}`,
-    m.dodgeStagger && `Hazard dodge +${m.dodgeStagger} STG`,
+    m.hazardDamageReduction && `Hazard dmg −${percent(m.hazardDamageReduction)}`,
+    m.scanStagger && `Scan STG +${percent(m.scanStagger)}`,
+    m.zoneStagger && `Zone STG +${percent(m.zoneStagger)}`,
+    m.dodgeStagger && `Dodge STG +${m.dodgeStagger}`,
   ];
-  return parts.filter(Boolean).join('  •  ');
+  return parts.filter(Boolean).join(' • ');
 }
 
 function loadStages(key: string): StageId[] | null {

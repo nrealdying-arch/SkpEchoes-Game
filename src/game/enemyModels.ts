@@ -1,5 +1,5 @@
-import { getEnemyModelSpec } from '../config/monsters.config';
-import type { Enemy, ZoneData, ZoneId } from '../types';
+import { getEnemyModelSpec, getWaveModelFiles, type StageId } from '../config/monsters.config';
+import { ALL_ZONES, type Enemy, type ZoneData, type ZoneId } from '../types';
 import type { DrawnModel, EnemyModelRenderer } from './enemyModelRenderer';
 
 const DESKTOP_TEXTURE_SIZE = 1024;
@@ -20,7 +20,8 @@ export class EnemyModels {
     if (zone.id === this.zoneId) return;
     this.zoneId = zone.id;
     const files = zone.enemySpawns.flatMap((spawn) => getEnemyModelSpec(spawn)?.file ?? []);
-    this.files = [...new Set(files)];
+    const stage = (ALL_ZONES.indexOf(zone.id) + 1) as StageId;
+    this.files = [...new Set([...files, ...getWaveModelFiles(stage)])];
 
     if (this.renderer) {
       void this.renderer.setStage(this.files);

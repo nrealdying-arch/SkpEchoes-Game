@@ -21,6 +21,7 @@ export interface StageClearSummary extends StageStats {
   zoneName: string;
   bossName: string;
   totalSwitches: number;
+  waveMobsDefeated: number;
   rank: StageRank;
   /** The boss's buff, the first time it is beaten. */
   newBuff: EchoBuffEntry | null;

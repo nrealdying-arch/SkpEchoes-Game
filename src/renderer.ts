@@ -1,5 +1,6 @@
 import { GameAssets } from './assets';
 import type { SoundEngine } from './audio';
+import type { StageMobSpawnSpec } from './config/monsters.config';
 import type { ArchetypeStance } from './game/archetypeStance';
 import type { ArenaGimmick } from './game/arenaGimmick';
 import { drawArenaGimmick } from './game/arenaGimmickRenderer';
@@ -7,6 +8,7 @@ import { getTelegraphCue, getTelegraphProgress, LOCK_ON_FREEZE_AT } from './game
 import type { CombatEffects } from './game/combatEffects';
 import type { ComboChain } from './game/comboChain';
 import type { EchoBuffs } from './game/echoBuffs';
+import type { WaveMobManager } from './game/waveMobManager';
 import type { StageClearSummary } from './game/stageStats';
 import { EnemyModels } from './game/enemyModels';
 import type { DrawnModel } from './game/enemyModelRenderer';
@@ -25,7 +27,7 @@ import {
   PulseWave,
   ZoneData,
 } from './types';
-import { renderBossHud } from './ui/bossHudOverlay';
+import { ARCHETYPE_ACCENT, getBossHudBottom, renderBossHud } from './ui/bossHudOverlay';
 import { renderEchoBuffPanel } from './ui/echoBuffPanel';
 import { renderStageClearCard } from './ui/stageClearCard';
 
@@ -47,6 +49,9 @@ export interface RenderContextData {
   arena: ArenaGimmick;
   combo: ComboChain;
   buffs: EchoBuffs;
+  waveMobs: WaveMobManager;
+  /** True on phone-sized screens. */
+  compact: boolean;
   stageClear: StageClearSummary | null;
   audio: SoundEngine;
   camX: number;
@@ -181,7 +186,7 @@ export class GameRenderer {
       ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     }
 
-    if (data.state === 'PAUSED') this.renderPauseOverlay(ctx, data.muted, data.buffs);
+    if (data.state === 'PAUSED') this.renderPauseOverlay(ctx, data);
     else if (data.state === 'GAME_OVER') this.renderGameOverOverlay(ctx, data.time);
     else if (data.stageClear) renderStageClearCard(ctx, data.stageClear, VIEW_W, VIEW_H);
     else if (data.state === 'VICTORY') this.renderVictoryOverlay(ctx, data);
@@ -980,12 +985,15 @@ export class GameRenderer {
     for (const e of enemies) {
       if (e.aiState === 'dead') continue;
       const onScreen = e.x + e.w > viewX - 260 && e.x < viewX + VIEW_W + 260;
+      if (e.wave) this.drawWaveMobMarker(ctx, e, e.wave);
 
       ctx.save();
       if (e.hurtFlash > 0) {
         ctx.filter = 'brightness(2.6) contrast(1.2)';
       } else if (e.aiState === 'stunned') {
         ctx.filter = 'brightness(1.35) hue-rotate(-30deg)';
+      } else if (e.wave) {
+        ctx.filter = e.wave.tint;
       }
 
       const model = onScreen ? this.enemyModels.draw(ctx, e, time) : null;
@@ -1107,6 +1115,25 @@ export class GameRenderer {
         ctx.fillRect(bx + 1, by + 1, (bw - 2) * (e.hp / e.maxHp), 3);
       }
     }
+  }
+
+  /** A ring in the colour of the archetype that hurts this mob most, with its name below. */
+  private drawWaveMobMarker(ctx: CanvasRenderingContext2D, mob: Enemy, wave: StageMobSpawnSpec): void {
+    const x = mob.x + mob.w / 2;
+    const y = mob.y + mob.h + 2;
+    ctx.save();
+    ctx.strokeStyle = ctx.fillStyle = ARCHETYPE_ACCENT[wave.counterArchetype];
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 40, 10, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 0.22;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.textAlign = 'center';
+    ctx.font = '700 12px system-ui, sans-serif';
+    ctx.fillText(wave.variantName, x, y + 26);
+    ctx.restore();
   }
 
   private drawTelegraphWarning(ctx: CanvasRenderingContext2D, x: number, y: number, time: number, color: string): void {
@@ -1527,7 +1554,7 @@ export class GameRenderer {
       const th = 92;
       const tx = VIEW_W / 2 - tw / 2;
       // Below the boss HUD while it shows
-      const ty = boss ? 226 : 192;
+      const ty = boss ? getBossHudBottom(data) + 4 : 192;
       ctx.fillStyle = 'rgba(7, 10, 22, 0.88)';
       this.roundRect(ctx, tx, ty, tw, th, 10);
       ctx.fill();
@@ -1545,17 +1572,18 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    renderBossHud(ctx, VIEW_W, VIEW_H, data.camX, data.camY, data.time, boss, data.effects, data.stance, data.audio, data.arena, data.combo, data.buffs);
+    renderBossHud(ctx, VIEW_W, VIEW_H, boss, data);
 
     ctx.restore();
   }
 
-  private renderPauseOverlay(ctx: CanvasRenderingContext2D, muted: boolean, buffs: EchoBuffs): void {
+  private renderPauseOverlay(ctx: CanvasRenderingContext2D, { muted, buffs, compact }: RenderContextData): void {
     ctx.fillStyle = 'rgba(5, 7, 16, 0.72)';
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     if (buffs.entries.length > 0) {
-      this.renderControlsCard(ctx, 320);
-      renderEchoBuffPanel(ctx, buffs);
+      // The panel needs a phone's whole width, and the card lists keyboard keys
+      if (!compact) this.renderControlsCard(ctx, 320);
+      renderEchoBuffPanel(ctx, buffs, compact);
     } else {
       this.renderControlsCard(ctx);
     }

@@ -37,7 +37,7 @@ export interface MonsterAssetSpec {
   sockets?: SocketOffsets;
   /** Multiplies view.height. */
   defaultScale: number;
-  /** The player archetype that deals bonus damage while this boss is staggered. No effect on mobs yet. */
+  /** The player archetype that deals bonus damage while this boss is staggered. Wave mobs use STAGE_MOB_ROSTER instead. */
   archetypeWeakness?: ArchetypeTag;
   expectedClips: readonly ClipName[];
   view: ModelView;
@@ -206,6 +206,112 @@ export const BOSS_MONSTER_BY_STAGE: Record<StageId, MonsterId> = {
   9: 'boss_9_flagship_sovereign',
 };
 
+export interface StageMobSpawnSpec {
+  mobId: Extract<MonsterId, `mob_${string}`>;
+  variantName: string;
+  count: number;
+  /** The player archetype that deals bonus damage to it. */
+  counterArchetype: ArchetypeTag;
+  /** The behaviour planned for it. Not built yet: it acts like the stage's other mobs. */
+  roleNote: string;
+  /** Canvas filter that sets it apart from the other variants of the same model. */
+  tint: string;
+}
+
+/** The mobs that join each stage's boss fight. */
+export const STAGE_MOB_ROSTER: Record<StageId, readonly StageMobSpawnSpec[]> = {
+  1: [
+    {
+      mobId: 'mob_chalk_skitter',
+      variantName: 'Echo Hopper',
+      count: 3,
+      counterArchetype: 'mobility',
+      roleNote: 'กระโดดตัดจังหวะคลื่นโดม',
+      tint: 'hue-rotate(35deg)',
+    },
+  ],
+  2: [
+    {
+      mobId: 'mob_bell_wisp',
+      variantName: 'Tray Skirmisher',
+      count: 3,
+      counterArchetype: 'scan',
+      roleNote: 'ชี้เป้าออร์บแผงโรงอาหาร',
+      tint: 'hue-rotate(110deg) saturate(1.3)',
+    },
+  ],
+  3: [
+    {
+      mobId: 'mob_bell_wisp',
+      variantName: 'Packet Crawler',
+      count: 4,
+      counterArchetype: 'scan',
+      roleNote: 'เดินตามกริดห้องคอมฯ',
+      tint: 'hue-rotate(-70deg) saturate(1.4)',
+    },
+  ],
+  4: [
+    {
+      mobId: 'mob_chalk_skitter',
+      variantName: 'Banister Lurker',
+      count: 3,
+      counterArchetype: 'mobility',
+      roleNote: 'ดักซุ่มทางเชื่อมบันได',
+      tint: 'hue-rotate(150deg) brightness(0.9)',
+    },
+  ],
+  5: [
+    {
+      mobId: 'mob_locker_brute',
+      variantName: 'Ledger Golem',
+      count: 2,
+      counterArchetype: 'heavy',
+      roleNote: 'โล่เอกสารต้องใช้ burst',
+      tint: 'sepia(0.6) saturate(1.5)',
+    },
+  ],
+  6: [
+    {
+      mobId: 'mob_locker_brute',
+      variantName: 'Podium Sentinel',
+      count: 3,
+      counterArchetype: 'heavy',
+      roleNote: 'คุมจังหวะโถงหลัก',
+      tint: 'hue-rotate(60deg) brightness(1.1)',
+    },
+  ],
+  7: [
+    {
+      mobId: 'mob_bell_wisp',
+      variantName: 'Decoy Crate Mimic',
+      count: 3,
+      counterArchetype: 'scan',
+      roleNote: 'กล่องพัสดุลวงตาในห้องรับพัสดุ',
+      tint: 'sepia(0.75) saturate(1.8)',
+    },
+  ],
+  8: [
+    {
+      mobId: 'mob_chalk_skitter',
+      variantName: 'Tier Resonator',
+      count: 4,
+      counterArchetype: 'mobility',
+      roleNote: 'คลื่นตามพื้นลาดเอียงอาคาร 21',
+      tint: 'hue-rotate(-60deg) saturate(1.4)',
+    },
+  ],
+  9: [
+    {
+      mobId: 'mob_locker_brute',
+      variantName: 'Halyard Warden',
+      count: 3,
+      counterArchetype: 'heavy',
+      roleNote: 'ตัวซัพพอร์ตเกราะก่อนบอสใหญ่',
+      tint: 'hue-rotate(-40deg) saturate(1.5) brightness(1.1)',
+    },
+  ],
+};
+
 /** Walking mobs that look like the Locker Brute; the other walkers are Chalk Skitters. Looks only, same stats. */
 const LOCKER_BRUTE_SPAWNS = new Set(['z2_husk_2', 'z4_husk_1', 'z5_husk_1', 'z7_husk_2', 'z8_husk_1']);
 
@@ -223,10 +329,11 @@ const GATEKEEPER: MonsterAssetSpec = {
 
 const availableFiles = new Set(__ENEMY_MODEL_FILES__);
 
-type EnemyRef = Pick<Enemy | EnemySpawn, 'id' | 'type' | 'bossVariant'>;
+type EnemyRef = Pick<Enemy | EnemySpawn, 'id' | 'type' | 'bossVariant' | 'wave'>;
 
 function getMonsterSpec(enemy: EnemyRef): MonsterAssetSpec {
   if (enemy.type === 'boss') return MONSTER_SPECS[BOSS_MONSTER_BY_STAGE[(enemy.bossVariant ?? 3) as StageId]];
+  if (enemy.wave) return MONSTER_SPECS[enemy.wave.mobId];
   if (enemy.type === 'wraith') return MONSTER_SPECS.mob_bell_wisp;
   return LOCKER_BRUTE_SPAWNS.has(enemy.id) ? MONSTER_SPECS.mob_locker_brute : MONSTER_SPECS.mob_chalk_skitter;
 }
@@ -237,6 +344,11 @@ export function getEnemyModelSpec(enemy: EnemyRef): MonsterAssetSpec | undefined
   if (availableFiles.has(spec.file)) return spec;
   if (enemy.id === 'boss_gatekeeper' && availableFiles.has(GATEKEEPER.file)) return GATEKEEPER;
   return undefined;
+}
+
+/** Models of the mobs that join a stage's boss fight. */
+export function getWaveModelFiles(stage: StageId): string[] {
+  return STAGE_MOB_ROSTER[stage].map(({ mobId }) => MONSTER_SPECS[mobId].file).filter((file) => availableFiles.has(file));
 }
 
 export function getBossWeakness(stage: StageId): ArchetypeTag | undefined {

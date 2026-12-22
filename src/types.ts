@@ -1,4 +1,4 @@
-import type { ArchetypeTag } from './config/monsters.config';
+import type { ArchetypeTag, StageMobSpawnSpec } from './config/monsters.config';
 
 export type GameState = 'LOADING' | 'TITLE' | 'INTRO' | 'PLAYING' | 'PAUSED' | 'GAME_OVER' | 'STAGE_CLEAR' | 'VICTORY';
 
@@ -169,6 +169,8 @@ export interface EnemySpawn {
   bossVariant?: number;
   bossSpriteKey?: string;
   triggerX?: number;
+  /** Set on mobs that join a boss fight. */
+  wave?: StageMobSpawnSpec;
 }
 
 export interface ZoneData {
@@ -219,6 +221,8 @@ export interface Enemy {
   bossVariant?: number;
   bossSpriteKey?: string;
   triggerX?: number;
+  /** Set on mobs that join a boss fight. */
+  wave?: StageMobSpawnSpec;
   /** Boss stagger bar, 0 to MAX_STAGGER. */
   stagger?: number;
   /** Full length of the current boss wind-up, set when it starts. */
