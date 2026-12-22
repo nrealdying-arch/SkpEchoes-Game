@@ -8,7 +8,7 @@ const CARD_H = 412;
 const PADDING = 28;
 const BUTTON_H = 60;
 const BUTTON_GAP = 12;
-const RANK_COLOR: Record<StageRank, string> = { S: '#facc15', A: '#34d399', B: '#38bdf8', C: '#cbd5e1' };
+export const RANK_COLOR: Record<StageRank, string> = { S: '#facc15', A: '#34d399', B: '#38bdf8', C: '#cbd5e1' };
 
 interface Button {
   action: StageClearAction;

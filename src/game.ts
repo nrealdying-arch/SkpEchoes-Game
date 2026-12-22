@@ -20,6 +20,7 @@ import {
   PERFECT_DODGE_STAGGER,
   STAGGER_PER_HIT,
 } from './config/bosses.config';
+import { GAUNTLET_HEAL_RATIO, GAUNTLET_MODE_ID, GAUNTLET_MODIFIERS } from './config/gauntlet.config';
 import { getBossDisplayName, type ArchetypeTag, type StageId } from './config/monsters.config';
 import { getEliteAura, hitWaveMob, relayExposed } from './game/eliteMobs';
 import { EchoArtsController, getEchoArtDamage, PIXELS_PER_UNIT } from './game/echoArts';
@@ -31,6 +32,7 @@ import {
   applyStagger,
   distanceToSegment,
   getBossPacing,
+  getCurrentWeakness,
   getEnemyAction,
   getStaggeredDamage,
   isBeamBoss,
@@ -39,7 +41,9 @@ import {
 } from './game/bossStateMachine';
 import { BEAM_RADIUS, CombatEffects } from './game/combatEffects';
 import { ComboChain } from './game/comboChain';
-import { EchoBuffs } from './game/echoBuffs';
+import { EchoBuffs, type EchoBuffEntry } from './game/echoBuffs';
+import { GauntletRecords } from './game/gauntletRecords';
+import { GauntletRun, type GauntletOptions, type GauntletSummary } from './game/echoGauntlet';
 import { countSwitches, createStageStats, getStageRank, type StageClearSummary } from './game/stageStats';
 import { WaveMobManager } from './game/waveMobManager';
 import { InputState, Player } from './player';
@@ -63,6 +67,8 @@ import {
 } from './types';
 import { ARCHETYPE_ORDER, hitTestBossHud, sliderLevelAt, type BossHudHit } from './ui/bossHudOverlay';
 import { hitTestEchoBuffPanel, type EchoBuffHit } from './ui/echoBuffPanel';
+import { hitTestGauntletResult, type GauntletResultAction } from './ui/gauntletResultCard';
+import { hitTestGauntletSetup, hitTestGauntletTitleButton, type GauntletSetupHit } from './ui/gauntletSetupScreen';
 import { hitTestStageClearCard, type StageClearAction } from './ui/stageClearCard';
 import { createWorld } from './world';
 
@@ -83,6 +89,8 @@ const CAMPAIGN_START = { x: 160, y: 620 };
 const STAGE_CLEAR_DELAY_SECONDS = 1.5;
 /** Keeps attack presses from the end of the fight from choosing a button on the stage clear card. */
 const STAGE_CLEAR_INPUT_LOCK_MS = 450;
+/** Time to take in the arena before a gauntlet boss first acts. */
+const GAUNTLET_OPENING_SECONDS = 1.6;
 /** Marks a swing or shot whose splash is already spent, in its set of hit ids. */
 const SPLASH_SPENT = 'splash';
 /** Wave mobs walk up to the player and pace around within this distance. */
@@ -145,6 +153,16 @@ export class Game {
   private stageClear: StageClearSummary | null = null;
   private stageClearShownAt = 0;
 
+  // Echo Gauntlet
+  private gauntletOptions: GauntletOptions = { modifier: GAUNTLET_MODIFIERS[0], anomaly: true };
+  private gauntletRecords = new GauntletRecords();
+  /** The run in progress; null during the campaign. */
+  private gauntlet: GauntletRun | null = null;
+  private gauntletSummary: GauntletSummary | null = null;
+  private gauntletResultShownAt = 0;
+  /** The Echo Anomaly's weakness the player was last told about. */
+  private announcedWeakness: ArchetypeTag | undefined;
+
   // Camera & feel
   private camX = 0;
   private camY = 0;
@@ -189,10 +207,7 @@ export class Game {
       onIntroSkip: () => {
         if (this.state === 'INTRO') this.beginPlaying();
       },
-      onRestart: () => {
-        this.resetCampaign();
-        this.beginPlaying();
-      },
+      onRestart: () => this.restartFromPause(),
       onAudioToggle: () => {
         this.audio.toggleMute();
       },
@@ -224,6 +239,7 @@ export class Game {
   }
 
   private resetCampaign(): void {
+    this.gauntlet = null;
     this.world = createWorld();
     this.currentZoneId = 'zone1';
     this.player = new Player();
@@ -407,6 +423,11 @@ export class Game {
           }
         }
 
+        if (hitTestGauntletTitleButton(vx, vy) && !this.showControls) {
+          this.openGauntletSetup();
+          return;
+        }
+
         // Otherwise start the game with the currently selected character
         this.resetCampaign();
         this.startIntro();
@@ -415,6 +436,20 @@ export class Game {
       if (this.state === 'INTRO') {
         e.preventDefault();
         this.advanceIntro();
+        return;
+      }
+      if (this.state === 'GAUNTLET_SETUP') {
+        e.preventDefault();
+        const point = this.toViewPoint(e);
+        const hit = hitTestGauntletSetup(this.buffs, point.x, point.y, this.smallScreen.matches);
+        if (hit) this.pressGauntletSetup(hit);
+        return;
+      }
+      if (this.state === 'GAUNTLET_RESULT') {
+        e.preventDefault();
+        const point = this.toViewPoint(e);
+        const action = hitTestGauntletResult(point.x, point.y, VIEW_W, VIEW_H);
+        if (action) this.chooseGauntletResultAction(action);
         return;
       }
       if (this.state === 'GAME_OVER') {
@@ -513,7 +548,7 @@ export class Game {
       return;
     }
 
-    if (code === 'KeyB' && (this.state === 'PLAYING' || this.state === 'PAUSED')) {
+    if (code === 'KeyB' && ['PLAYING', 'PAUSED', 'GAUNTLET_SETUP'].includes(this.state)) {
       this.toggleBuffs({ kind: 'allBuffs' });
       return;
     }
@@ -522,6 +557,8 @@ export class Game {
       if (code === 'KeyH') {
         this.showControls = !this.showControls;
         this.audio.playUI();
+      } else if (code === 'KeyG') {
+        this.openGauntletSetup();
       } else if (code === 'ArrowLeft' || code === 'KeyA') {
         this.cycleCharacter(-1);
       } else if (code === 'ArrowRight' || code === 'KeyD') {
@@ -571,9 +608,24 @@ export class Game {
         this.state = 'PLAYING';
         this.audio.playUI();
       } else if (code === 'KeyR') {
-        this.resetCampaign();
-        this.beginPlaying();
+        this.restartFromPause();
       }
+      return;
+    }
+
+    if (this.state === 'GAUNTLET_SETUP') {
+      const index = ['Digit1', 'Digit2', 'Digit3'].indexOf(code);
+      if (index >= 0) this.pressGauntletSetup({ kind: 'modifier', index });
+      else if (code === 'KeyE') this.pressGauntletSetup({ kind: 'anomaly' });
+      else if (code === 'Enter') this.pressGauntletSetup({ kind: 'start' });
+      else if (code === 'Escape') this.pressGauntletSetup({ kind: 'back' });
+      return;
+    }
+
+    if (this.state === 'GAUNTLET_RESULT') {
+      if (code === 'Enter') this.chooseGauntletResultAction('retry');
+      else if (code === 'KeyS') this.chooseGauntletResultAction('setup');
+      else if (code === 'Escape') this.chooseGauntletResultAction('campaign');
       return;
     }
 
@@ -749,6 +801,10 @@ export class Game {
       waveMobs: this.waveMobs,
       compact: this.smallScreen.matches,
       stageClear: this.state === 'STAGE_CLEAR' ? this.stageClear : null,
+      gauntlet: this.gauntlet,
+      gauntletSummary: this.state === 'GAUNTLET_RESULT' ? this.gauntletSummary : null,
+      gauntletOptions: this.gauntletOptions,
+      gauntletRecord: this.gauntletRecords.get(this.gauntletOptions.modifier.id),
       audio: this.audio,
       camX: this.camX,
       camY: this.camY,
@@ -775,6 +831,7 @@ export class Game {
       hasDash: this.player.hasDash,
       dashReady: this.player.dashCooldown <= 0,
       muted: this.audio.muted,
+      inGauntlet: this.gauntlet !== null,
       archetype: this.getActiveBoss() ? this.stance.active : null,
       echoArts,
     });
@@ -811,6 +868,10 @@ export class Game {
     if (this.stageClearTimer > 0) {
       this.stageClearTimer -= dt;
       if (this.stageClearTimer <= 0) {
+        if (this.gauntlet) {
+          this.advanceGauntlet(this.gauntlet);
+          return;
+        }
         this.state = 'STAGE_CLEAR';
         this.stageClearShownAt = performance.now();
         return;
@@ -819,6 +880,7 @@ export class Game {
 
     this.playTime += dt;
     this.stageStats.elapsedSeconds += dt;
+    if (this.stageClearTimer <= 0) this.gauntlet?.update(dt);
     this.combo.update(dt);
     this.stance.update(dt);
     this.zoneBannerTimer = Math.max(0, this.zoneBannerTimer - dt);
@@ -883,12 +945,14 @@ export class Game {
       this.addShake(0.5);
       this.player.hp = Math.max(0, this.player.hp - PLAYER_DAMAGE.fall);
       if (this.player.hp <= 0) {
-        this.state = 'GAME_OVER';
+        this.onPlayerDown();
         return;
       }
       const litShrine = zone.shrines.find((s) => s.lit) ?? zone.shrines[0];
-      const safeX = litShrine ? litShrine.x : 140;
-      const safeY = litShrine ? litShrine.y - 10 : zone.groundY - 10;
+      // A shrine is outside the arena, which stays locked during a gauntlet
+      const anchor = this.gauntlet ? { x: this.player.respawnX, y: this.player.respawnY } : litShrine;
+      const safeX = anchor ? anchor.x : 140;
+      const safeY = anchor ? anchor.y - 10 : zone.groundY - 10;
       this.player.x = safeX - this.player.w / 2;
       this.player.y = safeY - this.player.h;
       this.player.vx = 0;
@@ -912,6 +976,7 @@ export class Game {
     if (activeBoss) {
       const core = this.renderer.getEnemyCore(activeBoss);
       this.effects.followCore(core.x, core.y);
+      if (activeBoss.weaknessByPhase) this.announceWeaknessShift(activeBoss, core);
     }
     this.effects.update(dt);
     this.ripples.update(dt);
@@ -932,12 +997,16 @@ export class Game {
       if (p.life <= 0) this.particles.splice(i, 1);
     }
 
-    this.updateInteractions(zone, enemies, input);
+    // Shrines and passages would let the player heal or leave in the middle of a run
+    if (!this.gauntlet) this.updateInteractions(zone, enemies, input);
     this.updateCamera(dt, zone);
 
-    if (this.player.hp <= 0) {
-      this.state = 'GAME_OVER';
-    }
+    if (this.player.hp <= 0) this.onPlayerDown();
+  }
+
+  private onPlayerDown(): void {
+    if (this.gauntlet) this.finishGauntlet(this.gauntlet);
+    else this.state = 'GAME_OVER';
   }
 
   private triggerLightPulse(zone: ZoneData, enemies: Enemy[]): void {
@@ -1245,10 +1314,14 @@ export class Game {
     return { damage, isFinisher: combo.isFinisher };
   }
 
-  /** Returns how much was added; elites near the boss hold some of it back. */
+  private get staggerGain(): number {
+    return this.gauntlet?.options.modifier.staggerGainMult ?? 1;
+  }
+
+  /** Returns how much was added; elites near the boss hold some of it back, and gauntlet modifiers add to it. */
   private addStagger(boss: Enemy, amount: number): number {
     if (boss.aiState === 'stunned') return 0;
-    const added = amount * getEliteAura(this.enemiesByZone[this.currentZoneId], boss).stagger;
+    const added = amount * getEliteAura(this.enemiesByZone[this.currentZoneId], boss).stagger * this.staggerGain;
     if (applyStagger(boss, added)) this.stageStats.staggers++;
     return Math.round(added);
   }
@@ -1357,25 +1430,147 @@ export class Game {
     for (const mob of this.waveMobs.dismiss()) {
       this.spawnSparks(mob.x + mob.w / 2, mob.y + mob.h / 2, 16, '#a9c4e8', 200, true);
     }
-    this.player.hp = this.player.maxHp;
     this.player.energy = this.player.maxEnergy;
-
-    const stage = ALL_ZONES.indexOf(this.currentZoneId) + 1;
-    const isFinalStage = stage === ALL_ZONES.length;
-    if (isFinalStage) this.bossDefeated = true;
     this.stageClearTimer = STAGE_CLEAR_DELAY_SECONDS;
-    this.stageClear = {
+    if (this.gauntlet) {
+      // The campaign's rewards stay in the campaign
+      this.gauntlet.rounds.push(this.summarizeStage(boss, null));
+      return;
+    }
+    this.player.hp = this.player.maxHp;
+    const summary = this.summarizeStage(boss, this.buffs.unlock((boss.bossVariant ?? 3) as StageId));
+    if (summary.isFinalStage) this.bossDefeated = true;
+    this.stageClear = summary;
+  }
+
+  private summarizeStage(boss: Enemy, newBuff: EchoBuffEntry | null): StageClearSummary {
+    const stage = ALL_ZONES.indexOf(this.currentZoneId) + 1;
+    return {
       ...this.stageStats,
       zoneId: this.currentZoneId,
       stage,
-      isFinalStage,
+      isFinalStage: stage === ALL_ZONES.length,
       zoneName: this.world[this.currentZoneId].name,
       bossName: boss.bossName ?? 'Guardian',
       totalSwitches: countSwitches(this.stageStats),
       waveMobsDefeated: this.waveMobs.defeated,
       rank: getStageRank(this.stageStats),
-      newBuff: this.buffs.unlock(stage as StageId),
+      newBuff,
     };
+  }
+
+  private restartFromPause(): void {
+    if (this.gauntlet) {
+      this.openGauntletSetup();
+      return;
+    }
+    this.resetCampaign();
+    this.beginPlaying();
+  }
+
+  private openGauntletSetup(): void {
+    this.resetCampaign();
+    this.showControls = false;
+    this.audio.playUI();
+    this.state = 'GAUNTLET_SETUP';
+  }
+
+  private pressGauntletSetup(hit: GauntletSetupHit): void {
+    if (hit.kind === 'buff' || hit.kind === 'allBuffs') {
+      this.toggleBuffs(hit);
+      return;
+    }
+    if (hit.kind === 'start') {
+      this.startGauntlet();
+      return;
+    }
+    this.audio.playUI();
+    if (hit.kind === 'modifier') this.gauntletOptions.modifier = GAUNTLET_MODIFIERS[hit.index];
+    else if (hit.kind === 'anomaly') this.gauntletOptions.anomaly = !this.gauntletOptions.anomaly;
+    else this.state = 'TITLE';
+  }
+
+  private startGauntlet(): void {
+    this.resetCampaign();
+    this.gauntlet = new GauntletRun({ ...this.gauntletOptions });
+    // Perfect dodges need the dash, which the campaign hands out in stage 2
+    this.player.hasDash = true;
+    this.state = 'PLAYING';
+    this.startGauntletRound(this.gauntlet);
+  }
+
+  /** Puts the player straight into the arena of the round's boss. */
+  private startGauntletRound(run: GauntletRun): void {
+    const zoneId = ALL_ZONES[run.stage - 1];
+    const spawn = this.world[zoneId].enemySpawns.find((s) => s.type === 'boss');
+    if (!spawn) throw new Error(`No boss in ${zoneId}`);
+    const boss = this.spawnEnemy(spawn);
+    run.prepareBoss(boss);
+    boss.stateTimer = GAUNTLET_OPENING_SECONDS;
+    this.enemiesByZone[zoneId] = [boss];
+    this.announcedWeakness = getCurrentWeakness(boss);
+
+    const entryX = (boss.triggerX ?? boss.patrolMinX) + 20;
+    this.enterZone(zoneId, entryX, spawn.y);
+    this.zoneBannerTimer = 0;
+    this.player.respawnX = entryX;
+    this.player.respawnY = spawn.y;
+    this.wakeBoss(boss);
+  }
+
+  private advanceGauntlet(run: GauntletRun): void {
+    if (run.isLastRound) {
+      this.finishGauntlet(run);
+      return;
+    }
+    run.round++;
+    this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * GAUNTLET_HEAL_RATIO));
+    this.startGauntletRound(run);
+  }
+
+  private finishGauntlet(run: GauntletRun): void {
+    const { modifier } = run.options;
+    const { rounds, elapsedSeconds, dodges, finishers, isCompleted } = run;
+    const rank = isCompleted ? run.getRank() : null;
+    const previousBest = this.gauntletRecords.get(modifier.id);
+    this.gauntletSummary = {
+      mode: GAUNTLET_MODE_ID,
+      modifier,
+      completed: isCompleted,
+      bossCount: run.stages.length,
+      rounds,
+      elapsedSeconds,
+      dodges,
+      finishers,
+      rank,
+      previousBest,
+      newRecords: rank && this.gauntletRecords.submit(modifier.id, rank, elapsedSeconds, finishers),
+    };
+    this.audio.setBossMode(false);
+    this.gauntletResultShownAt = performance.now();
+    this.state = 'GAUNTLET_RESULT';
+  }
+
+  private chooseGauntletResultAction(action: GauntletResultAction): void {
+    if (performance.now() - this.gauntletResultShownAt < STAGE_CLEAR_INPUT_LOCK_MS) return;
+    if (action === 'retry') {
+      this.startGauntlet();
+    } else if (action === 'setup') {
+      this.openGauntletSetup();
+    } else {
+      this.resetCampaign();
+      this.audio.playUI();
+      this.state = 'TITLE';
+    }
+  }
+
+  private announceWeaknessShift(boss: Enemy, core: { x: number; y: number }): void {
+    const weakness = getCurrentWeakness(boss);
+    if (!weakness || weakness === this.announcedWeakness) return;
+    this.announcedWeakness = weakness;
+    this.audio.playTelegraph();
+    this.spawnSparks(core.x, core.y, 36, '#c084fc', 320, true);
+    this.showToast('Weakness shifted', `The shadow is now weak to ${weakness.toUpperCase()}`, 2.6);
   }
 
   private chooseStageClearAction(action: StageClearAction): void {
@@ -1601,20 +1796,25 @@ export class Game {
     }
   }
 
+  private wakeBoss(b: Enemy): void {
+    b.activated = true;
+    this.audio.setBossMode(true);
+    this.audio.playBossSlam();
+    this.addShake(0.5);
+    const title = b.bossName ?? 'THE WARDEN OF SILENCE';
+    if (this.gauntlet) {
+      const { round, stages, options, hpMultiplier } = this.gauntlet;
+      const detail = `Boss ${round + 1} of ${stages.length}  •  ${options.modifier.name}  •  HP x${hpMultiplier.toFixed(2)}`;
+      this.showToast(title, detail, 2.6);
+    } else {
+      this.showToast(title, 'Blast the boss with your Skill [K] during wind-ups to stagger them!', 4.5);
+    }
+  }
+
   private updateBossAI(dt: number, zone: ZoneData, b: Enemy, dx: number, dist: number): void {
     const triggerX = b.triggerX ?? 1520;
     if (!b.activated) {
-      if (this.player.cx > triggerX) {
-        b.activated = true;
-        this.audio.setBossMode(true);
-        this.audio.playBossSlam();
-        this.addShake(0.5);
-        this.showToast(
-          b.bossName ?? 'THE WARDEN OF SILENCE',
-          'Blast the boss with your Skill [K] during wind-ups to stagger them!',
-          4.5
-        );
-      }
+      if (this.player.cx > triggerX) this.wakeBoss(b);
       return;
     }
 
@@ -1929,7 +2129,7 @@ export class Game {
     if (result === 'hit') return;
     this.stageStats.hazardsDodged++;
     if (this.resonance.addHazardDodge(result === 'perfect')) this.audio.playShrine();
-    this.arena.showDodge(result === 'perfect' ? dodgeStagger : 0);
+    this.arena.showDodge(result === 'perfect' ? Math.round(dodgeStagger * this.staggerGain) : 0);
     this.audio.playHazardDodged();
   }
 

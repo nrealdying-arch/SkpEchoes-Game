@@ -1,10 +1,11 @@
 import { GameAssets } from './assets';
 import type { SoundEngine } from './audio';
+import { ANOMALY_FILTER } from './config/gauntlet.config';
 import type { StageMobSpawnSpec } from './config/monsters.config';
 import type { ArchetypeStance } from './game/archetypeStance';
 import type { ArenaGimmick } from './game/arenaGimmick';
 import { drawArenaGimmick } from './game/arenaGimmickRenderer';
-import { getTelegraphCue, getTelegraphProgress, isBeamBoss, LOCK_ON_FREEZE_AT } from './game/bossStateMachine';
+import { getCurrentWeakness, getTelegraphCue, getTelegraphProgress, isBeamBoss, LOCK_ON_FREEZE_AT } from './game/bossStateMachine';
 import type { CombatEffects } from './game/combatEffects';
 import type { ComboChain } from './game/comboChain';
 import { ECHO_ART_ORDER, type EchoArtsSnapshot } from './game/echoArts';
@@ -13,6 +14,8 @@ import { drawEliteEffects } from './game/eliteMobs';
 import type { ResonanceGauge } from './game/resonanceGauge';
 import { PARRY_WINDOW_SECONDS } from './config/bosses.config';
 import type { EchoBuffs } from './game/echoBuffs';
+import type { GauntletRecord } from './game/gauntletRecords';
+import type { GauntletOptions, GauntletRun, GauntletSummary } from './game/echoGauntlet';
 import type { WaveMobManager } from './game/waveMobManager';
 import type { StageClearSummary } from './game/stageStats';
 import { EnemyModels } from './game/enemyModels';
@@ -34,6 +37,8 @@ import {
 } from './types';
 import { ARCHETYPE_ACCENT, ECHO_ART_KEY, getBossHudBottom, renderBossHud } from './ui/bossHudOverlay';
 import { renderEchoBuffPanel } from './ui/echoBuffPanel';
+import { renderGauntletResultCard } from './ui/gauntletResultCard';
+import { renderGauntletSetup, renderGauntletTitleButton } from './ui/gauntletSetupScreen';
 import { renderStageClearCard } from './ui/stageClearCard';
 
 export interface RenderContextData {
@@ -63,6 +68,10 @@ export interface RenderContextData {
   /** True on phone-sized screens. */
   compact: boolean;
   stageClear: StageClearSummary | null;
+  gauntlet: GauntletRun | null;
+  gauntletSummary: GauntletSummary | null;
+  gauntletOptions: GauntletOptions;
+  gauntletRecord: GauntletRecord | null;
   audio: SoundEngine;
   camX: number;
   camY: number;
@@ -135,6 +144,15 @@ export class GameRenderer {
       return;
     }
 
+    if (data.state === 'GAUNTLET_SETUP') {
+      ctx.drawImage(assets.images.keyart_title, 0, 0, VIEW_W, VIEW_H);
+      ctx.fillStyle = 'rgba(8, 5, 20, 0.78)';
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+      renderGauntletSetup(ctx, data.gauntletOptions, data.gauntletRecord, data.buffs, data.compact);
+      ctx.restore();
+      return;
+    }
+
     this.enemyModels.setStage(data.zone);
 
     if (data.state === 'INTRO') {
@@ -200,6 +218,7 @@ export class GameRenderer {
     if (data.state === 'PAUSED') this.renderPauseOverlay(ctx, data);
     else if (data.state === 'GAME_OVER') this.renderGameOverOverlay(ctx, data.time);
     else if (data.stageClear) renderStageClearCard(ctx, data.stageClear, VIEW_W, VIEW_H);
+    else if (data.gauntletSummary) renderGauntletResultCard(ctx, data.gauntletSummary, VIEW_W, VIEW_H);
     else if (data.state === 'VICTORY') this.renderVictoryOverlay(ctx, data);
 
     ctx.restore();
@@ -394,6 +413,8 @@ export class GameRenderer {
     ctx.fillStyle = `rgba(255, 238, 198, ${0.75 + pulse * 0.25})`;
     ctx.font = '600 19px Cinzel, serif';
     ctx.fillText('TAP  OR  PRESS  ENTER  TO  BEGIN', VIEW_W / 2, btnY + 3);
+
+    renderGauntletTitleButton(ctx);
 
     ctx.fillStyle = 'rgba(205, 214, 238, 0.72)';
     ctx.font = '16px "Cormorant Garamond", serif';
@@ -1010,6 +1031,7 @@ export class GameRenderer {
       if (e.aiState === 'dead') continue;
       const onScreen = e.x + e.w > viewX - 260 && e.x < viewX + VIEW_W + 260;
       if (e.wave) this.drawWaveMobMarker(ctx, e, e.wave);
+      if (e.weaknessByPhase) this.drawAnomalyAura(ctx, e, time);
       if (e.wave?.elite) {
         const boss = enemies.find((other) => other.type === 'boss' && other.activated && other.aiState !== 'dead');
         const target = boss ? { enemy: boss, core: this.getEnemyCore(boss) } : null;
@@ -1019,6 +1041,8 @@ export class GameRenderer {
       ctx.save();
       if (e.hurtFlash > 0) {
         ctx.filter = 'brightness(2.6) contrast(1.2)';
+      } else if (e.weaknessByPhase) {
+        ctx.filter = ANOMALY_FILTER;
       } else if (e.aiState === 'stunned') {
         ctx.filter = 'brightness(1.35) hue-rotate(-30deg)';
       } else if (e.wave) {
@@ -1076,7 +1100,7 @@ export class GameRenderer {
           ctx.drawImage(customImg, -dw / 2, -dh + 12, dw, dh);
           ctx.restore();
         } else {
-          if (e.hurtFlash <= 0 && e.aiState !== 'stunned' && e.bossTint && e.bossTint !== 'none') {
+          if (e.hurtFlash <= 0 && e.aiState !== 'stunned' && !e.weaknessByPhase && e.bossTint && e.bossTint !== 'none') {
             ctx.filter = e.bossTint;
           }
           const img = assets.images.boss;
@@ -1155,6 +1179,32 @@ export class GameRenderer {
         ctx.fillRect(bx + 1, by + 1, (bw - 2) * (e.hp / e.maxHp), 3);
       }
     }
+  }
+
+  /** Violet smoke behind the Echo Anomaly, inside a ring in the colour of its current weakness. */
+  private drawAnomalyAura(ctx: CanvasRenderingContext2D, boss: Enemy, time: number): void {
+    const x = boss.x + boss.w / 2;
+    const y = boss.y + boss.h * 0.4;
+    const weakness = getCurrentWeakness(boss);
+    const radius = 170 + Math.sin(time * 3) * 12;
+    const glow = ctx.createRadialGradient(x, y, 20, x, y, radius);
+    glow.addColorStop(0, 'rgba(168, 85, 247, 0.75)');
+    glow.addColorStop(0.6, 'rgba(88, 28, 135, 0.42)');
+    glow.addColorStop(1, 'rgba(88, 28, 135, 0)');
+    ctx.save();
+    ctx.fillStyle = glow;
+    ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+    if (weakness) {
+      ctx.strokeStyle = ARCHETYPE_ACCENT[weakness];
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = 0.7;
+      ctx.setLineDash([26, 18]);
+      ctx.lineDashOffset = -time * 60;
+      ctx.beginPath();
+      ctx.arc(x, y, 138, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   /** A ring in the colour of the archetype that hurts this mob most. */
@@ -1630,7 +1680,7 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  private renderPauseOverlay(ctx: CanvasRenderingContext2D, { muted, buffs, compact }: RenderContextData): void {
+  private renderPauseOverlay(ctx: CanvasRenderingContext2D, { muted, buffs, compact, gauntlet }: RenderContextData): void {
     ctx.fillStyle = 'rgba(5, 7, 16, 0.72)';
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     if (buffs.entries.length > 0) {
@@ -1649,7 +1699,7 @@ export class GameRenderer {
     ctx.fillStyle = '#f5c368';
     ctx.font = '18px Cinzel, serif';
     ctx.fillText(
-      `[ESC / P] Resume   •   [R] Restart Journey   •   [M] ${muted ? 'Unmute' : 'Mute'} Audio`,
+      `[ESC / P] Resume   •   [R] ${gauntlet ? 'Leave Gauntlet' : 'Restart Journey'}   •   [M] ${muted ? 'Unmute' : 'Mute'} Audio`,
       VIEW_W / 2,
       VIEW_H - 90
     );
