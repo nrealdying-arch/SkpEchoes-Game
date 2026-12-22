@@ -61,19 +61,33 @@ export interface BossPacing {
   restSeconds: number;
 }
 
-export function getBossPacing(boss: Pick<Enemy, 'bossVariant' | 'hp' | 'maxHp'>): BossPacing {
+type BossHealth = Pick<Enemy, 'bossVariant' | 'hp' | 'maxHp'>;
+
+/** The share of HP at which each phase starts; the first is 1. */
+export function getPhaseThresholds(boss: Pick<Enemy, 'bossVariant'>): number[] {
+  return BOSS_PHASES[(boss.bossVariant ?? 3) as StageId].map((phase) => phase.hpThresholdRatio);
+}
+
+/** 0 in the opening phase, one more for each HP threshold passed. */
+export function getBossPhaseIndex(boss: BossHealth): number {
   const hpRatio = boss.hp / boss.maxHp;
   const phases = BOSS_PHASES[(boss.bossVariant ?? 3) as StageId];
   let index = 0;
   while (index + 1 < phases.length && hpRatio <= phases[index + 1].hpThresholdRatio) index++;
-  const current = phases[index];
+  return index;
+}
+
+export function getBossPacing(boss: BossHealth & Pick<Enemy, 'tempo'>): BossPacing {
+  const index = getBossPhaseIndex(boss);
+  const current = BOSS_PHASES[(boss.bossVariant ?? 3) as StageId][index];
+  const tempo = boss.tempo ?? 1;
   const phase = index === 0 ? 1 : 2;
   return {
     phase,
-    speedMult: current.moveSpeed / MOVE_SPEED_AT_ORIGINAL_PACE,
+    speedMult: (current.moveSpeed / MOVE_SPEED_AT_ORIGINAL_PACE) * tempo,
     telegraphSeconds: current.telegraphMs / 1000,
     castSeconds: current.telegraphMs / 1000,
-    restSeconds: current.attackCooldownMs / 1000 - SWING_RECOVER_SECONDS[phase],
+    restSeconds: (current.attackCooldownMs / 1000 - SWING_RECOVER_SECONDS[phase]) / tempo,
   };
 }
 
@@ -118,6 +132,13 @@ export function staggerBoss(boss: Enemy): void {
   boss.lockOn = undefined;
 }
 
+/** The archetype that deals bonus damage to this boss right now. */
+export function getCurrentWeakness(boss: Enemy): ArchetypeTag | undefined {
+  const cycle = boss.weaknessByPhase;
+  if (!cycle) return getBossWeakness((boss.bossVariant ?? 3) as StageId);
+  return cycle[getBossPhaseIndex(boss) % cycle.length];
+}
+
 export interface StaggeredDamage {
   multiplier: number;
   isWeaknessMatch: boolean;
@@ -125,7 +146,7 @@ export interface StaggeredDamage {
 
 /** How hard an archetype hits this boss while it is staggered. */
 export function getStaggeredDamage(boss: Enemy, archetype: ArchetypeTag): StaggeredDamage {
-  const isWeaknessMatch = getBossWeakness((boss.bossVariant ?? 3) as StageId) === archetype;
+  const isWeaknessMatch = getCurrentWeakness(boss) === archetype;
   const multiplier = STAGGERED_DAMAGE[archetype] * (isWeaknessMatch ? WEAKNESS_MATCH_BONUS : 1);
   return { multiplier: Number(multiplier.toFixed(2)), isWeaknessMatch };
 }

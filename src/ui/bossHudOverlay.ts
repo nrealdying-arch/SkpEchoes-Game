@@ -1,9 +1,9 @@
 import { MAX_STAGGER, STAGGERED_DAMAGE } from '../config/bosses.config';
-import { getBossWeakness, type ArchetypeTag, type StageId } from '../config/monsters.config';
+import type { ArchetypeTag, StageId } from '../config/monsters.config';
 import type { AudioChannel, SoundEngine } from '../audio';
 import type { ArchetypeStance } from '../game/archetypeStance';
 import type { ArenaGimmick } from '../game/arenaGimmick';
-import { getStaggeredDamage } from '../game/bossStateMachine';
+import { getBossPhaseIndex, getCurrentWeakness, getPhaseThresholds, getStaggeredDamage } from '../game/bossStateMachine';
 import type { CombatEffects, CombatPopup } from '../game/combatEffects';
 import type { ComboChain } from '../game/comboChain';
 import type { EchoBuffs } from '../game/echoBuffs';
@@ -38,6 +38,8 @@ const SLIDERS: readonly { channel: AudioChannel; label: string; color: string }[
   { channel: 'bgm', label: 'BGM', color: '#38bdf8' },
   { channel: 'sfx', label: 'SFX', color: '#facc15' },
 ];
+/** Space the small mob counter takes at the right of the status row on phones. */
+const COMPACT_MOBS_W = 92;
 const LABEL_FONT = '600 12px system-ui, sans-serif';
 
 export const ARCHETYPE_ORDER: readonly ArchetypeTag[] = ['heavy', 'mobility', 'scan'];
@@ -141,7 +143,7 @@ export function renderBossHud(
   ctx.save();
   if (boss) {
     drawBars(ctx, viewW, time, boss);
-    drawArchetypes(ctx, viewW, boss, stance);
+    drawArchetypes(ctx, viewW, boss, stance, data.compact);
     drawMuteButton(ctx, getMuteX(viewW), audio.muted);
     drawVolumeSliders(ctx, viewW, audio);
     drawComboChain(ctx, viewW, combo);
@@ -166,13 +168,14 @@ function drawBars(ctx: CanvasRenderingContext2D, viewW: number, time: number, bo
   ctx.fillRect(x, BAR_Y + 18, BAR_WIDTH, 8);
   ctx.fillStyle = '#f43f5e';
   ctx.fillRect(x, BAR_Y, BAR_WIDTH * Math.max(0, boss.hp / boss.maxHp), 14);
+  if (boss.weaknessByPhase) drawPhaseMarks(ctx, x, boss);
   ctx.fillStyle = staggered ? '#facc15' : '#38bdf8';
   ctx.fillRect(x, BAR_Y + 18, BAR_WIDTH * (staggered ? 1 : stagger / MAX_STAGGER), 8);
 
   ctx.textAlign = 'left';
   ctx.fillStyle = '#e2e8f0';
   ctx.font = '600 14px Cinzel, serif';
-  ctx.fillText((boss.bossName ?? '').toUpperCase(), x, BAR_Y + 44);
+  ctx.fillText((boss.bossName ?? '').toUpperCase(), x, BAR_Y + 44, BAR_WIDTH - (staggered ? 180 : 125));
   if (!staggered) {
     ctx.textAlign = 'right';
     ctx.font = LABEL_FONT;
@@ -193,10 +196,10 @@ function drawBars(ctx: CanvasRenderingContext2D, viewW: number, time: number, bo
   ctx.fillText(text, x + BAR_WIDTH - width + 8, BAR_Y + 45);
 }
 
-function drawArchetypes(ctx: CanvasRenderingContext2D, viewW: number, boss: Enemy, stance: ArchetypeStance): void {
+function drawArchetypes(ctx: CanvasRenderingContext2D, viewW: number, boss: Enemy, stance: ArchetypeStance, compact: boolean): void {
   const left = getBarX(viewW);
   const staggered = boss.aiState === 'stunned';
-  const weakness = getBossWeakness((boss.bossVariant ?? 3) as StageId);
+  const weakness = getCurrentWeakness(boss);
   const damage = getStaggeredDamage(boss, stance.active);
 
   ctx.textAlign = 'center';
@@ -241,17 +244,36 @@ function drawArchetypes(ctx: CanvasRenderingContext2D, viewW: number, boss: Enem
     ctx.restore();
   });
 
-  ctx.textAlign = 'left';
   ctx.font = '700 11px system-ui, sans-serif';
+  if (boss.weaknessByPhase) drawAnomalyStatus(ctx, left + BAR_WIDTH - (compact ? COMPACT_MOBS_W : 0), boss);
   ctx.fillStyle = staggered ? '#facc15' : '#cbd5e1';
-  const weaknessNote = weakness ? ` (WEAKNESS: ${weakness.toUpperCase()})` : '';
+  ctx.textAlign = 'left';
+  const weaknessNote = weakness && !boss.weaknessByPhase ? ` (WEAKNESS: ${weakness.toUpperCase()})` : '';
+  // The anomaly's phase text takes the rest of the row
+  const weaknessBonusNote = boss.weaknessByPhase ? ' ★' : ' (WEAKNESS BONUS)';
   ctx.fillText(
     staggered
-      ? `ACTIVE STAGGER MULT: ${damage.multiplier.toFixed(2)}x${damage.isWeaknessMatch ? ' (WEAKNESS BONUS)' : ''}`
+      ? `ACTIVE STAGGER MULT: ${damage.multiplier.toFixed(2)}x${damage.isWeaknessMatch ? weaknessBonusNote : ''}`
       : `STAGGER READY: ${STAGGERED_DAMAGE[stance.active].toFixed(2)}x${weaknessNote}`,
     left,
     STATUS_Y
   );
+}
+
+/** The Echo Anomaly's phase and what it is weak to now, right-aligned beside the stagger multiplier. */
+function drawAnomalyStatus(ctx: CanvasRenderingContext2D, right: number, boss: Enemy): void {
+  const weakness = getCurrentWeakness(boss);
+  if (!weakness) return;
+  const phases = getPhaseThresholds(boss).length;
+  ctx.textAlign = 'right';
+  ctx.fillStyle = ARCHETYPE_ACCENT[weakness];
+  ctx.fillText(`PHASE ${getBossPhaseIndex(boss) + 1}/${phases} • WEAK TO ${weakness.toUpperCase()} ★`, right, STATUS_Y);
+}
+
+/** Marks on the HP bar where the Echo Anomaly's weakness will change. */
+function drawPhaseMarks(ctx: CanvasRenderingContext2D, x: number, boss: Enemy): void {
+  ctx.fillStyle = '#f5e8ff';
+  for (const ratio of getPhaseThresholds(boss).slice(1)) ctx.fillRect(x + BAR_WIDTH * ratio - 1.5, BAR_Y - 3, 3, 20);
 }
 
 /** The next hit of the scan, mobility, heavy combo and the time left to land it. */
