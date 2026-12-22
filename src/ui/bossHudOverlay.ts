@@ -10,6 +10,7 @@ import { ECHO_ART_ORDER, type EchoArtsSnapshot } from '../game/echoArts';
 import { ELITE_MOB_SPECS, type EliteMobKind } from '../game/eliteMobs';
 import type { ResonanceGauge } from '../game/resonanceGauge';
 import type { EchoBuffs } from '../game/echoBuffs';
+import { GATE_OPEN_SECONDS, type StageBeatPhase, type StagePacingController } from '../game/stagePacing';
 import type { WaveMobManager } from '../game/waveMobManager';
 import type { EchoBuffHit } from './echoBuffPanel';
 import type { Enemy } from '../types';
@@ -67,6 +68,7 @@ export interface BossHudData {
   waveMobs: WaveMobManager;
   echoArts: EchoArtsSnapshot;
   resonance: ResonanceGauge;
+  pacing: StagePacingController;
   /** On small screens the buffs show only on the pause screen, the skills only on the touch buttons, and the mob row becomes a short counter. */
   compact: boolean;
 }
@@ -157,11 +159,12 @@ export function renderBossHud(
   boss: Enemy | undefined,
   data: BossHudData
 ): void {
-  const { camX, camY, time, effects, stance, audio, arena, combo, buffs, waveMobs } = data;
+  const { camX, camY, time, effects, stance, audio, arena, combo, buffs, waveMobs, pacing } = data;
   ctx.save();
   if (boss) {
     drawBars(ctx, viewW, time, boss);
-    drawArchetypes(ctx, viewW, boss, stance);
+    drawArchetypes(ctx, viewW, boss, getBossWeakness((boss.bossVariant ?? 3) as StageId), stance);
+    drawStaggerStatus(ctx, viewW, boss, stance);
     drawMuteButton(ctx, getMuteX(viewW), audio.muted);
     drawVolumeSliders(ctx, viewW, audio);
     drawComboChain(ctx, viewW, combo);
@@ -172,6 +175,10 @@ export function renderBossHud(
     drawWaveMobs(ctx, viewW, rows.mobY, waveMobs);
     if (rows.artsY !== null) drawEchoArts(ctx, viewW, rows.artsY, data.echoArts);
     if (rows.gaugeY !== null) drawResonance(ctx, viewW, rows.gaugeY, data.resonance);
+  } else if (pacing.phase !== 'cleared') {
+    drawStagePacing(ctx, viewW, pacing);
+    if (pacing.phase === 'gate') drawArchetypes(ctx, viewW, undefined, pacing.spec.gateHintArchetype, stance);
+    if (pacing.openTimer > 0) drawCheckpointBanner(ctx, viewW, pacing);
   }
   for (const popup of effects.popups) drawPopup(ctx, popup, camX, camY);
   if (effects.flash > 0) drawEdgeFlash(ctx, viewW, viewH, effects.flash);
@@ -215,11 +222,16 @@ function drawBars(ctx: CanvasRenderingContext2D, viewW: number, time: number, bo
   ctx.fillText(text, x + BAR_WIDTH - width + 8, BAR_Y + 45);
 }
 
-function drawArchetypes(ctx: CanvasRenderingContext2D, viewW: number, boss: Enemy, stance: ArchetypeStance): void {
+/** The archetype pills. Without a boss they leave out the multipliers, which only count on staggered bosses. */
+function drawArchetypes(
+  ctx: CanvasRenderingContext2D,
+  viewW: number,
+  boss: Enemy | undefined,
+  weakness: ArchetypeTag | undefined,
+  stance: ArchetypeStance
+): void {
   const left = getBarX(viewW);
-  const staggered = boss.aiState === 'stunned';
-  const weakness = getBossWeakness((boss.bossVariant ?? 3) as StageId);
-  const damage = getStaggeredDamage(boss, stance.active);
+  const weaknessCrit = boss?.aiState === 'stunned' && getStaggeredDamage(boss, stance.active).isWeaknessMatch;
 
   ctx.textAlign = 'center';
   ARCHETYPE_ORDER.forEach((archetype, i) => {
@@ -249,7 +261,7 @@ function drawArchetypes(ctx: CanvasRenderingContext2D, viewW: number, boss: Enem
 
     ctx.lineWidth = press > 0 || selected ? 2.2 : 1;
     if (deny > 0) ctx.strokeStyle = '#fb7185';
-    else if (press > 0 || (selected && staggered && damage.isWeaknessMatch)) ctx.strokeStyle = '#facc15';
+    else if (press > 0 || (selected && weaknessCrit)) ctx.strokeStyle = '#facc15';
     else ctx.strokeStyle = selected ? ARCHETYPE_ACCENT[archetype] : 'rgba(148, 163, 184, 0.35)';
     ctx.strokeRect(x, y, PILL_W, PILL_H);
 
@@ -258,10 +270,17 @@ function drawArchetypes(ctx: CanvasRenderingContext2D, viewW: number, boss: Enem
     const name = archetype.toUpperCase();
     const label = cooling
       ? `${name} ${stance.cooldownSeconds.toFixed(1)}s`
-      : `${name}${archetype === weakness ? ' ★' : ''} ${STAGGERED_DAMAGE[archetype].toFixed(2)}x`;
+      : `${name}${archetype === weakness ? ' ★' : ''}${boss ? ` ${STAGGERED_DAMAGE[archetype].toFixed(2)}x` : ''}`;
     ctx.fillText(label, 0, 4);
     ctx.restore();
   });
+}
+
+function drawStaggerStatus(ctx: CanvasRenderingContext2D, viewW: number, boss: Enemy, stance: ArchetypeStance): void {
+  const left = getBarX(viewW);
+  const staggered = boss.aiState === 'stunned';
+  const weakness = getBossWeakness((boss.bossVariant ?? 3) as StageId);
+  const damage = getStaggeredDamage(boss, stance.active);
 
   ctx.textAlign = 'left';
   ctx.font = '700 11px system-ui, sans-serif';
@@ -274,6 +293,70 @@ function drawArchetypes(ctx: CanvasRenderingContext2D, viewW: number, boss: Enem
     left,
     STATUS_Y
   );
+}
+
+const PHASES: readonly { id: StageBeatPhase; label: string }[] = [
+  { id: 'approach', label: '1. APPROACH' },
+  { id: 'gate', label: '2. GATE' },
+  { id: 'boss', label: '3. BOSS' },
+];
+
+/** How far the stage has come. Takes the place of the boss bars until the fight begins. */
+function drawStagePacing(ctx: CanvasRenderingContext2D, viewW: number, pacing: StagePacingController): void {
+  const left = getBarX(viewW);
+  const { phase, gateDefeats, spec, checkpointTriggered } = pacing;
+  const current = PHASES.findIndex((p) => p.id === phase);
+  const counterW = 90;
+  const gap = 4;
+  const segmentW = (BAR_WIDTH - counterW) / PHASES.length - gap;
+  const drawCell = (x: number, w: number, label: string, fill: string, stroke: string, ink: string) => {
+    ctx.fillStyle = fill;
+    ctx.fillRect(x, BAR_Y, w, 22);
+    ctx.strokeStyle = stroke;
+    ctx.strokeRect(x, BAR_Y, w, 22);
+    ctx.fillStyle = ink;
+    ctx.fillText(label, x + w / 2, BAR_Y + 15);
+  };
+
+  ctx.lineWidth = 1.2;
+  ctx.textAlign = 'center';
+  ctx.font = '700 11px system-ui, sans-serif';
+  PHASES.forEach(({ label }, i) => {
+    const x = left + i * (segmentW + gap);
+    if (i === current) drawCell(x, segmentW, label, 'rgba(20, 74, 110, 0.88)', '#38bdf8', '#e0f2fe');
+    else if (i < current) drawCell(x, segmentW, label, 'rgba(6, 60, 46, 0.82)', '#34d399', '#a7f3d0');
+    else drawCell(x, segmentW, label, 'rgba(15, 23, 42, 0.72)', 'rgba(100, 116, 139, 0.5)', '#94a3b8');
+  });
+  const x = left + BAR_WIDTH - counterW;
+  if (checkpointTriggered) drawCell(x, counterW, 'GATE OPEN', 'rgba(6, 60, 46, 0.82)', '#34d399', '#6ee7b7');
+  else {
+    const count = `GATE ${gateDefeats}/${spec.gateRequiredDefeats}`;
+    drawCell(x, counterW, count, 'rgba(15, 23, 42, 0.85)', 'rgba(148, 163, 184, 0.5)', '#e2e8f0');
+  }
+  if (phase !== 'gate') return;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#fde9b8';
+  const remaining = spec.gateRequiredDefeats - gateDefeats;
+  ctx.fillText(`DEFEAT ${remaining} MORE TO OPEN THE GATE • WEAK TO ${spec.gateHintArchetype.toUpperCase()}`, left, BAR_Y + 41);
+}
+
+function drawCheckpointBanner(ctx: CanvasRenderingContext2D, viewW: number, pacing: StagePacingController): void {
+  const heal = pacing.lastHealAmount > 0 ? `+${pacing.lastHealAmount} HP RESTORED` : 'CHECKPOINT';
+  const w = 330;
+  const x = getBarX(viewW) + (BAR_WIDTH - w) / 2;
+  const y = BAR_Y + 34;
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, pacing.openTimer / (GATE_OPEN_SECONDS * 0.3));
+  ctx.fillStyle = 'rgba(6, 78, 59, 0.92)';
+  ctx.fillRect(x, y, w, 32);
+  ctx.strokeStyle = '#34d399';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(x, y, w, 32);
+  ctx.textAlign = 'center';
+  ctx.font = '700 13px system-ui, sans-serif';
+  ctx.fillStyle = '#ecfdf5';
+  ctx.fillText(`BOSS GATE CLEAR • ${heal}`, x + w / 2, y + 21);
+  ctx.restore();
 }
 
 /** The next hit of the scan, mobility, heavy combo and the time left to land it. */

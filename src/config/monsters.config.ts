@@ -397,6 +397,7 @@ export interface StageArenaGimmick {
   resonanceStaggerBonus: number;
   /** Multiplies it again while the player uses the scan archetype, anywhere in the arena. */
   scanRevealMultiplier: number;
+  /** Multiplied by the stage's hazardCadenceScale. */
   hazardIntervalSec: number;
   /** HP the pulse costs before buffs. */
   hazardDamage: number;

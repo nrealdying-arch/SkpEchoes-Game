@@ -13,6 +13,7 @@ import { drawEliteEffects } from './game/eliteMobs';
 import type { ResonanceGauge } from './game/resonanceGauge';
 import { PARRY_WINDOW_SECONDS } from './config/bosses.config';
 import type { EchoBuffs } from './game/echoBuffs';
+import { GATE_WIDTH, type StagePacingController } from './game/stagePacing';
 import type { WaveMobManager } from './game/waveMobManager';
 import type { StageClearSummary } from './game/stageStats';
 import { EnemyModels } from './game/enemyModels';
@@ -60,6 +61,7 @@ export interface RenderContextData {
   combo: ComboChain;
   buffs: EchoBuffs;
   waveMobs: WaveMobManager;
+  pacing: StagePacingController;
   /** True on phone-sized screens. */
   compact: boolean;
   stageClear: StageClearSummary | null;
@@ -156,6 +158,7 @@ export class GameRenderer {
     this.renderProps(ctx, assets, data.zone, data.time);
     this.renderPlatforms(ctx, data.zone.platforms, data.time);
     this.renderBarriers(ctx, data.zone, data.time);
+    if (data.pacing.isGateClosed && data.pacing.gateX > 0) this.renderBossGate(ctx, data.pacing, data.zone, data.time);
     this.renderShrines(ctx, assets, data.zone, data.time);
     this.renderRelics(ctx, assets, data.zone, data.time);
     this.renderGlyphs(ctx, data.zone, data.time);
@@ -713,6 +716,28 @@ export class GameRenderer {
       ctx.stroke();
       ctx.restore();
     }
+  }
+
+  private renderBossGate(ctx: CanvasRenderingContext2D, pacing: StagePacingController, zone: ZoneData, time: number): void {
+    const x = pacing.gateX;
+    const { gateRequiredDefeats } = pacing.spec;
+    const glow = 0.6 + Math.sin(time * 3) * 0.15;
+    ctx.save();
+    const fill = ctx.createLinearGradient(x, 0, x + GATE_WIDTH, 0);
+    fill.addColorStop(0, `rgba(103, 216, 232, ${glow})`);
+    fill.addColorStop(0.5, 'rgba(12, 34, 58, 0.88)');
+    fill.addColorStop(1, `rgba(103, 216, 232, ${glow})`);
+    ctx.fillStyle = fill;
+    ctx.fillRect(x, 0, GATE_WIDTH, zone.height);
+
+    // One lamp for each mob still to defeat
+    for (let i = 0; i < gateRequiredDefeats; i++) {
+      ctx.fillStyle = i < pacing.gateDefeats ? '#34d399' : '#3b4a63';
+      ctx.beginPath();
+      ctx.arc(x + GATE_WIDTH / 2, zone.groundY - 90 - i * 26, 8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   private renderProps(ctx: CanvasRenderingContext2D, assets: GameAssets, zone: ZoneData, _time: number): void {

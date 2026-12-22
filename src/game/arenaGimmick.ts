@@ -1,4 +1,5 @@
 import { STAGE_ARENA_GIMMICKS, type ArchetypeTag, type StageArenaGimmick, type StageId } from '../config/monsters.config';
+import { STAGE_PACING_SPECS } from '../config/stagePacing.config';
 import type { Enemy } from '../types';
 import type { EchoBuffs } from './echoBuffs';
 
@@ -40,14 +41,16 @@ export class ArenaGimmick {
 
   /** Returns true on the frame the zone pulses. */
   public update(dt: number, boss: Enemy | undefined, playerX: number): boolean {
-    const config = boss && STAGE_ARENA_GIMMICKS[(boss.bossVariant ?? 3) as StageId];
+    const stage = (boss?.bossVariant ?? 3) as StageId;
+    const config = boss && STAGE_ARENA_GIMMICKS[stage];
     if (!boss || !config) {
       this.reset();
       return false;
     }
+    const interval = config.hazardIntervalSec * STAGE_PACING_SPECS[stage].hazardCadenceScale;
     if (this.config !== config) {
       this.config = config;
-      this.hazardTimer = config.hazardIntervalSec;
+      this.hazardTimer = interval;
     }
     this.centerX = (boss.patrolMinX + boss.patrolMaxX) / 2;
 
@@ -62,7 +65,7 @@ export class ArenaGimmick {
     this.hazardTimer -= dt;
     this.warningStarted = !wasWarning && this.hazardTimer <= WARNING_SECONDS;
     if (this.hazardTimer > 0) return false;
-    this.hazardTimer = config.hazardIntervalSec;
+    this.hazardTimer = interval;
     this.pulseTimer = PULSE_SECONDS;
     return true;
   }
