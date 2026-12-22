@@ -217,6 +217,12 @@ export interface Enemy {
   bossVariant?: number;
   bossSpriteKey?: string;
   triggerX?: number;
+  /** Boss stagger bar, 0 to MAX_STAGGER. */
+  stagger?: number;
+  /** Full length of the current boss wind-up, set when it starts. */
+  windUpSeconds?: number;
+  /** Where a boss's locked shot is aimed; set only while it winds that shot up. */
+  lockOn?: { x: number; y: number };
 }
 
 export interface Projectile {

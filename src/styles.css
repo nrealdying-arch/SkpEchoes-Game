@@ -309,6 +309,35 @@ body {
   filter: grayscale(0.9);
 }
 
+#archetype-cluster {
+  position: fixed;
+  top: max(112px, calc(env(safe-area-inset-top) + 96px));
+  right: max(16px, env(safe-area-inset-right));
+  display: flex;
+  gap: 6px;
+}
+
+.arch-btn {
+  pointer-events: auto;
+  min-width: 56px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1.5px solid rgba(148, 163, 184, 0.55);
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.68);
+  color: #f8fafc;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  touch-action: none;
+}
+
+.arch-btn.is-active {
+  border-color: #facc15;
+  background: rgba(250, 204, 21, 0.24);
+  color: #fef08a;
+}
+
 /* Compact sizing for small mobile phones */
 @media (max-width: 760px), (max-height: 460px) {
   #touch-controls {

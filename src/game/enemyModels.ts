@@ -1,4 +1,4 @@
-import { getEnemyModelConfig } from '../config/monsters.config';
+import { getEnemyModelSpec } from '../config/monsters.config';
 import type { Enemy, ZoneData, ZoneId } from '../types';
 import type { DrawnModel, EnemyModelRenderer } from './enemyModelRenderer';
 
@@ -10,7 +10,6 @@ const MOBILE_TEXTURE_SIZE = 512;
  * has at least one .glb; until then, and on any failure, enemies stay 2D sprites.
  */
 export class EnemyModels {
-  private available = new Set(__ENEMY_MODEL_FILES__);
   private zoneId: ZoneId | null = null;
   private renderer: EnemyModelRenderer | null = null;
   private starting: Promise<void> | null = null;
@@ -20,8 +19,8 @@ export class EnemyModels {
   public setStage(zone: ZoneData): void {
     if (zone.id === this.zoneId) return;
     this.zoneId = zone.id;
-    const files = zone.enemySpawns.flatMap((spawn) => getEnemyModelConfig(spawn)?.file ?? []);
-    this.files = [...new Set(files)].filter((file) => this.available.has(file));
+    const files = zone.enemySpawns.flatMap((spawn) => getEnemyModelSpec(spawn)?.file ?? []);
+    this.files = [...new Set(files)];
 
     if (this.renderer) {
       void this.renderer.setStage(this.files);
@@ -33,8 +32,8 @@ export class EnemyModels {
   /** Returns null when no model was drawn, so the caller draws the sprite. */
   public draw(ctx: CanvasRenderingContext2D, enemy: Enemy, time: number): DrawnModel | null {
     if (!this.renderer) return null;
-    const config = getEnemyModelConfig(enemy);
-    return config ? this.renderer.draw(ctx, enemy, config, time) : null;
+    const spec = getEnemyModelSpec(enemy);
+    return spec ? this.renderer.draw(ctx, enemy, spec, time) : null;
   }
 
   private async start(): Promise<void> {

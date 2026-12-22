@@ -1,0 +1,311 @@
+import { MAX_STAGGER, STAGGERED_DAMAGE } from '../config/bosses.config';
+import { getBossWeakness, type ArchetypeTag, type StageId } from '../config/monsters.config';
+import type { AudioChannel, SoundEngine } from '../audio';
+import type { ArchetypeStance } from '../game/archetypeStance';
+import { getStaggeredDamage } from '../game/bossStateMachine';
+import type { CombatEffects, CombatPopup } from '../game/combatEffects';
+import type { Enemy } from '../types';
+
+const BAR_WIDTH = 440;
+const BAR_Y = 18;
+const MUTE_SIZE = 28;
+const PILL_Y = BAR_Y + 52;
+const PILL_H = 30;
+const PILL_GAP = 8;
+const PILL_W = (BAR_WIDTH - PILL_GAP * 2) / 3;
+/** Extra touch area above the pills and below the sliders; the canvas is scaled down on phones. */
+const TOUCH_MARGIN = 14;
+const SLIDER_Y = PILL_Y + PILL_H + 8;
+const SLIDER_H = 22;
+const RESET_W = 54;
+const SLIDER_W = (BAR_WIDTH - RESET_W - PILL_GAP * 2) / 2;
+const STATUS_Y = SLIDER_Y + SLIDER_H + 16;
+const SLIDERS: readonly { channel: AudioChannel; label: string; color: string }[] = [
+  { channel: 'bgm', label: 'BGM', color: '#38bdf8' },
+  { channel: 'sfx', label: 'SFX', color: '#facc15' },
+];
+const LABEL_FONT = '600 12px system-ui, sans-serif';
+
+export const ARCHETYPE_ORDER: readonly ArchetypeTag[] = ['heavy', 'mobility', 'scan'];
+
+const ARCHETYPE_ACCENT: Record<ArchetypeTag, string> = { heavy: '#f97316', mobility: '#38bdf8', scan: '#34d399' };
+
+export type BossHudHit =
+  | { kind: 'archetype'; archetype: ArchetypeTag }
+  | { kind: 'slider'; channel: AudioChannel }
+  | { kind: 'mute' }
+  | { kind: 'reset' };
+
+/** The volume a slider shows when dragged to a point in view coordinates. */
+export function sliderLevelAt(channel: AudioChannel, x: number, viewW: number): number {
+  return (x - getSliderX(channel, viewW)) / SLIDER_W;
+}
+
+function getSliderX(channel: AudioChannel, viewW: number): number {
+  return getBarX(viewW) + (channel === 'bgm' ? 0 : SLIDER_W + PILL_GAP);
+}
+
+/** The boss HUD control at a point in view coordinates, if any. */
+export function hitTestBossHud(x: number, y: number, viewW: number): BossHudHit | null {
+  const muteX = getMuteX(viewW);
+  if (x >= muteX - 8 && x <= muteX + MUTE_SIZE + 8 && y >= 0 && y <= BAR_Y + MUTE_SIZE + 8) return { kind: 'mute' };
+  const left = getBarX(viewW);
+  if (x < left || x > left + BAR_WIDTH) return null;
+
+  const rowSplit = PILL_Y + PILL_H + PILL_GAP / 2;
+  if (y >= PILL_Y - TOUCH_MARGIN && y < rowSplit) {
+    const index = Math.min(2, Math.floor((x - left) / (PILL_W + PILL_GAP)));
+    return { kind: 'archetype', archetype: ARCHETYPE_ORDER[index] };
+  }
+  if (y >= rowSplit && y <= SLIDER_Y + SLIDER_H + TOUCH_MARGIN) {
+    const index = Math.floor((x - left) / (SLIDER_W + PILL_GAP));
+    return index < SLIDERS.length ? { kind: 'slider', channel: SLIDERS[index].channel } : { kind: 'reset' };
+  }
+  return null;
+}
+
+/** Slightly left of centre, clear of the counters at the top right. */
+function getBarX(viewW: number): number {
+  return (viewW - BAR_WIDTH) / 2 - 12;
+}
+
+function getMuteX(viewW: number): number {
+  return getBarX(viewW) - MUTE_SIZE - 14;
+}
+
+/** Boss HP and stagger bars, archetype pills, rising stagger and crit numbers, and the perfect-dodge screen flash. */
+export function renderBossHud(
+  ctx: CanvasRenderingContext2D,
+  viewW: number,
+  viewH: number,
+  camX: number,
+  camY: number,
+  time: number,
+  boss: Enemy | undefined,
+  effects: CombatEffects,
+  stance: ArchetypeStance,
+  audio: SoundEngine
+): void {
+  ctx.save();
+  if (boss) {
+    drawBars(ctx, viewW, time, boss);
+    drawArchetypes(ctx, viewW, boss, stance);
+    drawMuteButton(ctx, getMuteX(viewW), audio.muted);
+    drawVolumeSliders(ctx, viewW, audio);
+  }
+  for (const popup of effects.popups) drawPopup(ctx, popup, camX, camY);
+  if (effects.flash > 0) drawEdgeFlash(ctx, viewW, viewH, effects.flash);
+  ctx.restore();
+}
+
+function drawBars(ctx: CanvasRenderingContext2D, viewW: number, time: number, boss: Enemy): void {
+  const x = getBarX(viewW);
+  const staggered = boss.aiState === 'stunned';
+  const stagger = boss.stagger ?? 0;
+
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+  ctx.fillRect(x, BAR_Y, BAR_WIDTH, 14);
+  ctx.fillRect(x, BAR_Y + 18, BAR_WIDTH, 8);
+  ctx.fillStyle = '#f43f5e';
+  ctx.fillRect(x, BAR_Y, BAR_WIDTH * Math.max(0, boss.hp / boss.maxHp), 14);
+  ctx.fillStyle = staggered ? '#facc15' : '#38bdf8';
+  ctx.fillRect(x, BAR_Y + 18, BAR_WIDTH * (staggered ? 1 : stagger / MAX_STAGGER), 8);
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = '600 14px Cinzel, serif';
+  ctx.fillText((boss.bossName ?? '').toUpperCase(), x, BAR_Y + 44);
+  if (!staggered) {
+    ctx.textAlign = 'right';
+    ctx.font = LABEL_FONT;
+    ctx.fillText(`STAGGER ${Math.round(stagger)}/${MAX_STAGGER}`, x + BAR_WIDTH, BAR_Y + 43);
+    return;
+  }
+
+  ctx.strokeStyle = `rgba(250, 204, 21, ${0.65 + 0.35 * Math.sin(time * 12)})`;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x - 4, BAR_Y - 4, BAR_WIDTH + 8, 34);
+
+  const text = 'STAGGERED • CRIT WINDOW';
+  ctx.font = '700 11px system-ui, sans-serif';
+  const width = ctx.measureText(text).width + 16;
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(x + BAR_WIDTH - width, BAR_Y + 32, width, 18);
+  ctx.fillStyle = '#0f172a';
+  ctx.fillText(text, x + BAR_WIDTH - width + 8, BAR_Y + 45);
+}
+
+function drawArchetypes(ctx: CanvasRenderingContext2D, viewW: number, boss: Enemy, stance: ArchetypeStance): void {
+  const left = getBarX(viewW);
+  const staggered = boss.aiState === 'stunned';
+  const weakness = getBossWeakness((boss.bossVariant ?? 3) as StageId);
+  const damage = getStaggeredDamage(boss, stance.active);
+
+  ctx.textAlign = 'center';
+  ARCHETYPE_ORDER.forEach((archetype, i) => {
+    const selected = archetype === stance.active;
+    const cooling = !selected && stance.cooldownSeconds > 0;
+    const press = stance.pressStrength(archetype);
+    const deny = stance.denyStrength(archetype);
+    const shake = Math.sin(deny * Math.PI * 5) * 4 * deny;
+    const scale = 1 + Math.sin(press * Math.PI) * 0.08;
+
+    ctx.save();
+    ctx.translate(left + i * (PILL_W + PILL_GAP) + PILL_W / 2 + shake, PILL_Y + PILL_H / 2);
+    ctx.scale(scale, scale);
+    const x = -PILL_W / 2;
+    const y = -PILL_H / 2;
+
+    ctx.fillStyle = `rgba(15, 23, 42, ${selected ? 0.96 : cooling ? 0.45 : 0.68})`;
+    ctx.fillRect(x, y, PILL_W, PILL_H);
+    if (press > 0) {
+      ctx.fillStyle = `rgba(250, 204, 21, ${press * 0.35})`;
+      ctx.fillRect(x, y, PILL_W, PILL_H);
+    }
+    if (cooling) {
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.22)';
+      ctx.fillRect(x, y, PILL_W * stance.cooldownRatio, PILL_H);
+    }
+
+    ctx.lineWidth = press > 0 || selected ? 2.2 : 1;
+    if (deny > 0) ctx.strokeStyle = '#fb7185';
+    else if (press > 0 || (selected && staggered && damage.isWeaknessMatch)) ctx.strokeStyle = '#facc15';
+    else ctx.strokeStyle = selected ? ARCHETYPE_ACCENT[archetype] : 'rgba(148, 163, 184, 0.35)';
+    ctx.strokeRect(x, y, PILL_W, PILL_H);
+
+    ctx.font = `${selected ? 700 : 600} 11px system-ui, sans-serif`;
+    ctx.fillStyle = selected ? '#f8fafc' : cooling ? '#64748b' : '#cbd5e1';
+    const name = archetype.toUpperCase();
+    const label = cooling
+      ? `${name} ${stance.cooldownSeconds.toFixed(1)}s`
+      : `${name}${archetype === weakness ? ' ★' : ''} ${STAGGERED_DAMAGE[archetype].toFixed(2)}x`;
+    ctx.fillText(label, 0, 4);
+    ctx.restore();
+  });
+
+  ctx.textAlign = 'left';
+  ctx.font = '700 11px system-ui, sans-serif';
+  ctx.fillStyle = staggered ? '#facc15' : '#cbd5e1';
+  const weaknessNote = weakness ? ` (WEAKNESS: ${weakness.toUpperCase()})` : '';
+  ctx.fillText(
+    staggered
+      ? `ACTIVE STAGGER MULT: ${damage.multiplier.toFixed(2)}x${damage.isWeaknessMatch ? ' (WEAKNESS BONUS)' : ''}`
+      : `STAGGER READY: ${STAGGERED_DAMAGE[stance.active].toFixed(2)}x${weaknessNote}`,
+    left,
+    STATUS_Y
+  );
+}
+
+function drawMuteButton(ctx: CanvasRenderingContext2D, x: number, muted: boolean): void {
+  const y = BAR_Y - 1;
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+  ctx.fillRect(x, y, MUTE_SIZE, MUTE_SIZE);
+  ctx.strokeStyle = muted ? '#fb7185' : 'rgba(148, 163, 184, 0.5)';
+  ctx.lineWidth = 1.2;
+  ctx.strokeRect(x, y, MUTE_SIZE, MUTE_SIZE);
+
+  ctx.fillStyle = '#e2e8f0';
+  ctx.beginPath();
+  ctx.moveTo(x + 6, y + 11);
+  ctx.lineTo(x + 10, y + 11);
+  ctx.lineTo(x + 15, y + 7);
+  ctx.lineTo(x + 15, y + 21);
+  ctx.lineTo(x + 10, y + 17);
+  ctx.lineTo(x + 6, y + 17);
+  ctx.fill();
+
+  ctx.strokeStyle = muted ? '#fb7185' : '#e2e8f0';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  if (muted) {
+    ctx.moveTo(x + 18, y + 11);
+    ctx.lineTo(x + 24, y + 17);
+    ctx.moveTo(x + 24, y + 11);
+    ctx.lineTo(x + 18, y + 17);
+  } else {
+    ctx.arc(x + 15, y + 14, 5, -0.8, 0.8);
+    ctx.moveTo(x + 15 + 9 * Math.cos(0.8), y + 14 - 9 * Math.sin(0.8));
+    ctx.arc(x + 15, y + 14, 9, -0.8, 0.8);
+  }
+  ctx.stroke();
+}
+
+function drawVolumeSliders(ctx: CanvasRenderingContext2D, viewW: number, audio: SoundEngine): void {
+  ctx.font = '700 10px system-ui, sans-serif';
+  for (const { channel, label, color } of SLIDERS) {
+    const x = getSliderX(channel, viewW);
+    const level = audio.getVolume(channel);
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+    ctx.fillRect(x, SLIDER_Y, SLIDER_W, SLIDER_H);
+    ctx.fillStyle = color;
+    ctx.globalAlpha = audio.muted ? 0.3 : 0.72;
+    ctx.fillRect(x, SLIDER_Y, SLIDER_W * level, SLIDER_H);
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+    ctx.strokeRect(x, SLIDER_Y, SLIDER_W, SLIDER_H);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(x + SLIDER_W * level - 3, SLIDER_Y - 2, 6, SLIDER_H + 4);
+
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.8)';
+    const percent = `${Math.round(level * 100)}%`;
+    ctx.textAlign = 'left';
+    ctx.strokeText(label, x + 7, SLIDER_Y + 15);
+    ctx.fillText(label, x + 7, SLIDER_Y + 15);
+    ctx.textAlign = 'right';
+    ctx.strokeText(percent, x + SLIDER_W - 7, SLIDER_Y + 15);
+    ctx.fillText(percent, x + SLIDER_W - 7, SLIDER_Y + 15);
+  }
+
+  const resetX = getBarX(viewW) + BAR_WIDTH - RESET_W;
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+  ctx.fillRect(resetX, SLIDER_Y, RESET_W, SLIDER_H);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+  ctx.strokeRect(resetX, SLIDER_Y, RESET_W, SLIDER_H);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillText('RST', resetX + RESET_W / 2, SLIDER_Y + 15);
+}
+
+function drawPopup(ctx: CanvasRenderingContext2D, popup: CombatPopup, camX: number, camY: number): void {
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, 1 - popup.age / popup.seconds);
+  ctx.textAlign = 'center';
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
+  ctx.translate(popup.x - camX, popup.y - camY);
+
+  if (popup.kind === 'stagger') {
+    ctx.font = '700 16px system-ui, sans-serif';
+    ctx.fillStyle = '#facc15';
+    ctx.strokeText(popup.text, 0, 0);
+    ctx.fillText(popup.text, 0, 0);
+  } else {
+    const pop = 1 + Math.sin(Math.min(1, popup.age / 0.18) * Math.PI) * 0.18;
+    ctx.scale(pop, pop);
+    ctx.font = '800 15px system-ui, sans-serif';
+    const width = ctx.measureText(popup.text).width;
+    ctx.fillStyle = popup.isWeaknessMatch ? 'rgba(250, 204, 21, 0.96)' : 'rgba(249, 115, 22, 0.92)';
+    ctx.fillRect(-width / 2 - 8, -15, width + 16, 20);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillText(popup.text, 0, 0);
+
+    ctx.font = '700 11px system-ui, sans-serif';
+    ctx.fillStyle = popup.isWeaknessMatch ? '#fef08a' : '#fde68a';
+    ctx.lineWidth = 3;
+    ctx.strokeText(popup.detail, 0, 17);
+    ctx.fillText(popup.detail, 0, 17);
+  }
+  ctx.restore();
+}
+
+function drawEdgeFlash(ctx: CanvasRenderingContext2D, viewW: number, viewH: number, strength: number): void {
+  const glow = ctx.createRadialGradient(viewW / 2, viewH / 2, viewH * 0.45, viewW / 2, viewH / 2, viewW * 0.6);
+  glow.addColorStop(0, 'rgba(250, 204, 21, 0)');
+  glow.addColorStop(1, `rgba(250, 204, 21, ${0.45 * strength})`);
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, viewW, viewH);
+}

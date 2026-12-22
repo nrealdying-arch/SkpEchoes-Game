@@ -17,7 +17,7 @@ import {
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import type { EnemyModelConfig } from '../config/bosses.config';
+import type { ModelView, MonsterAssetSpec } from '../config/monsters.config';
 import type { Enemy } from '../types';
 import { getEnemyAction, type EnemyAction } from './bossStateMachine';
 import { StageLoader, type LoadedModel } from './stageLoader';
@@ -87,19 +87,20 @@ export class EnemyModelRenderer {
   }
 
   /** Returns null when the caller should draw the sprite instead. */
-  public draw(ctx: CanvasRenderingContext2D, enemy: Enemy, config: EnemyModelConfig, time: number): DrawnModel | null {
+  public draw(ctx: CanvasRenderingContext2D, enemy: Enemy, spec: MonsterAssetSpec, time: number): DrawnModel | null {
     if (this.lost) return null;
-    const model = this.loader.get(config.file);
+    const model = this.loader.get(spec.file);
     if (!model) return null;
 
     let instance = this.instances.get(enemy.id);
     if (!instance) {
-      instance = createInstance(model, config, enemy);
+      instance = createInstance(model, spec, enemy);
       this.instances.set(enemy.id, instance);
     }
-    this.animate(instance, enemy, config);
+    const { view } = spec;
+    this.animate(instance, enemy, view);
 
-    const size = Math.min(config.frame, MAX_FRAME);
+    const size = Math.min(view.frame, MAX_FRAME);
     const floor = size * FLOOR_MARGIN;
     this.setFrame(size, floor);
     this.scene.add(instance.pivot);
@@ -107,7 +108,7 @@ export class EnemyModelRenderer {
     this.scene.remove(instance.pivot);
 
     const footX = enemy.x + enemy.w / 2;
-    const hover = config.hover ? config.hover * (1 + Math.sin(time * 3.5)) : 0;
+    const hover = view.hover ? view.hover * (1 + Math.sin(time * 3.5)) : 0;
     const footY = enemy.y + enemy.h - hover;
     ctx.drawImage(
       this.gl.domElement,
@@ -121,8 +122,9 @@ export class EnemyModelRenderer {
       size
     );
 
-    const top = footY - config.height;
-    if (!instance.core) return { coreX: footX, coreY: footY - config.height * 0.5, top };
+    const height = view.height * spec.defaultScale;
+    const top = footY - height;
+    if (!instance.core) return { coreX: footX, coreY: footY - height * 0.5, top };
     instance.core.getWorldPosition(this.corePosition);
     return { coreX: footX + this.corePosition.x, coreY: footY - this.corePosition.y, top };
   }
@@ -140,7 +142,7 @@ export class EnemyModelRenderer {
     this.gl.setScissor(0, 0, size, size);
   }
 
-  private animate(instance: Instance, enemy: Enemy, config: EnemyModelConfig): void {
+  private animate(instance: Instance, enemy: Enemy, view: ModelView): void {
     // animTimer stands still while paused or in hitstop, and starts over when the enemy respawns
     const dt = MathUtils.clamp(enemy.animTimer - instance.lastAnimTimer, 0, 0.1);
     instance.lastAnimTimer = enemy.animTimer;
@@ -154,7 +156,7 @@ export class EnemyModelRenderer {
     }
     instance.mixer.update(dt);
 
-    const yaw = MathUtils.degToRad(config.yaw) * enemy.facing;
+    const yaw = MathUtils.degToRad(view.yaw) * enemy.facing;
     instance.pivot.rotation.y = MathUtils.damp(instance.pivot.rotation.y, yaw, TURN_SPEED, dt);
     instance.pivot.updateMatrixWorld(true);
   }
@@ -182,7 +184,7 @@ export class EnemyModelRenderer {
   }
 }
 
-function createInstance(model: LoadedModel, config: EnemyModelConfig, enemy: Enemy): Instance {
+function createInstance(model: LoadedModel, spec: MonsterAssetSpec, enemy: Enemy): Instance {
   const root = cloneSkinned(model.scene);
   root.updateMatrixWorld(true);
 
@@ -190,14 +192,14 @@ function createInstance(model: LoadedModel, config: EnemyModelConfig, enemy: Ene
   const ground = root.getObjectByName('Socket_Ground')?.getWorldPosition(new Vector3());
   const floorY = ground?.y ?? box.min.y;
   const centre = ground ?? box.getCenter(new Vector3());
-  const scale = config.height / Math.max(1e-6, box.max.y - floorY);
+  const scale = (spec.view.height * spec.defaultScale) / Math.max(1e-6, box.max.y - floorY);
 
   const fitted = new Group();
   fitted.scale.setScalar(scale);
   fitted.position.set(-centre.x * scale, -floorY * scale, -centre.z * scale);
   fitted.add(root);
   const pivot = new Group();
-  pivot.rotation.y = MathUtils.degToRad(config.yaw) * enemy.facing;
+  pivot.rotation.y = MathUtils.degToRad(spec.view.yaw) * enemy.facing;
   pivot.add(fitted);
   // Skinned meshes keep rest-pose bounds, which would cull wide attack poses
   root.traverse((node) => (node.frustumCulled = false));
@@ -209,12 +211,21 @@ function createInstance(model: LoadedModel, config: EnemyModelConfig, enemy: Ene
     if (clip) actions[name] = mixer.clipAction(clip);
   }
 
+  let core = root.getObjectByName('Socket_Core') ?? null;
+  if (!core && spec.sockets) {
+    // Blender is Z up, glTF is Y up
+    const [x, y, z] = spec.sockets.core;
+    core = new Object3D();
+    core.position.set(x, z, -y);
+    root.add(core);
+  }
+
   return {
     pivot,
     mixer,
     actions,
     current: null,
-    core: root.getObjectByName('Socket_Core') ?? null,
+    core,
     lastState: null,
     lastAnimTimer: enemy.animTimer,
   };

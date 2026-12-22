@@ -1,5 +1,17 @@
 import { GameAssets, loadAllAssets } from './assets';
-import { SoundEngine } from './audio';
+import { SoundEngine, type AudioChannel } from './audio';
+import { CHARACTER_ARCHETYPE, LOCK_ON_STYLE, PERFECT_DODGE_STAGGER, STAGGER_PER_HIT } from './config/bosses.config';
+import { getBossDisplayName, type ArchetypeTag, type StageId } from './config/monsters.config';
+import { ArchetypeStance } from './game/archetypeStance';
+import {
+  applyStagger,
+  distanceToSegment,
+  getBossPacing,
+  getStaggeredDamage,
+  staggerBoss,
+  updateLockOn,
+} from './game/bossStateMachine';
+import { BEAM_RADIUS, CombatEffects } from './game/combatEffects';
 import { InputState, Player } from './player';
 import { GameRenderer, VIEW_H, VIEW_W } from './renderer';
 import { MobileTouchControls } from './touchControls';
@@ -19,11 +31,19 @@ import {
   ZoneData,
   ZoneId,
 } from './types';
+import { ARCHETYPE_ORDER, hitTestBossHud, sliderLevelAt, type BossHudHit } from './ui/bossHudOverlay';
 import { createWorld } from './world';
 
 function rectsOverlap(a: Rect, b: Rect): boolean {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
+
+/** Share of ranged boss attacks that are a locked shot instead of the boss's own pattern. */
+const LOCK_ON_CHANCE = 0.5;
+const LOCK_ON_ORB_SPEED = 460;
+/** Boss shots leave a shorter grace period than touching an enemy. */
+const SHOT_INVULN_SECONDS = 0.55;
+const PERFECT_DODGE_FREEZE_SECONDS = 0.065;
 
 export class Game {
   private canvas: HTMLCanvasElement;
@@ -60,12 +80,16 @@ export class Game {
   private projectiles: Projectile[] = [];
   private particles: Particle[] = [];
   private pulseWaves: PulseWave[] = [];
+  private effects = new CombatEffects();
+  private stance = new ArchetypeStance();
 
   // Camera & feel
   private camX = 0;
   private camY = 0;
   private shakeTrauma = 0;
   private hitstopTimer = 0;
+  /** Holds enemies and shots still after a perfect dodge while the player and effects keep moving. */
+  private enemyFreezeTimer = 0;
   private zoneBannerTimer = 0;
   private zoneFade = 0;
   private toast: FloatingToast | null = null;
@@ -78,6 +102,7 @@ export class Game {
   private pressedKeys = new Set<string>();
   private mouseLeftPressed = false;
   private mouseRightPressed = false;
+  private volumeDrag: { pointerId: number; channel: AudioChannel } | null = null;
   private touchControls: MobileTouchControls;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -111,6 +136,7 @@ export class Game {
       onUserInteract: () => {
         this.audio.unlock();
       },
+      onSelectArchetype: (archetype) => this.selectArchetype(archetype),
     });
 
     this.bindInputs();
@@ -146,6 +172,8 @@ export class Game {
     this.defeatedBosses.clear();
     this.audio.setBossMode(false);
     this.projectiles = [];
+    this.effects.clear();
+    this.stance.reset(CHARACTER_ARCHETYPE[this.selectedCharacter]);
     this.particles = [];
     this.pulseWaves = [];
     this.toast = null;
@@ -233,7 +261,7 @@ export class Game {
       phase: 1,
       activated: false,
       hitThisSwing: false,
-      bossName: s.bossName ?? 'THE WARDEN OF SILENCE',
+      bossName: getBossDisplayName(s),
       bossTint: s.bossTint,
       bossVariant: s.bossVariant ?? 3,
       bossSpriteKey: s.bossSpriteKey,
@@ -318,13 +346,55 @@ export class Game {
         this.state = 'TITLE';
         return;
       }
+      if (this.state === 'PLAYING' && this.getActiveBoss()) {
+        const point = this.toViewPoint(e);
+        const hit = hitTestBossHud(point.x, point.y, VIEW_W);
+        if (hit) {
+          e.preventDefault();
+          this.pressBossHud(hit, e.pointerId, point.x);
+          return;
+        }
+      }
       if (e.pointerType === 'mouse') {
         if (e.button === 0) this.mouseLeftPressed = true;
         if (e.button === 2) this.mouseRightPressed = true;
       }
     });
 
+    this.canvas.addEventListener('pointermove', (e) => {
+      if (this.volumeDrag?.pointerId !== e.pointerId) return;
+      this.audio.setVolume(this.volumeDrag.channel, sliderLevelAt(this.volumeDrag.channel, this.toViewPoint(e).x, VIEW_W));
+    });
+    const endDrag = (e: PointerEvent) => {
+      if (this.volumeDrag?.pointerId === e.pointerId) this.volumeDrag = null;
+    };
+    this.canvas.addEventListener('pointerup', endDrag);
+    this.canvas.addEventListener('pointercancel', endDrag);
+
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  private toViewPoint(e: PointerEvent): { x: number; y: number } {
+    const rect = this.canvas.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * VIEW_W,
+      y: ((e.clientY - rect.top) / rect.height) * VIEW_H,
+    };
+  }
+
+  private pressBossHud(hit: BossHudHit, pointerId: number, x: number): void {
+    if (hit.kind === 'archetype') {
+      this.selectArchetype(hit.archetype);
+    } else if (hit.kind === 'mute') {
+      if (!this.audio.toggleMute()) this.audio.playArchetypeSwitch('scan');
+    } else if (hit.kind === 'reset') {
+      this.audio.resetVolumes();
+      this.audio.playArchetypeSwitch('mobility');
+    } else {
+      this.volumeDrag = { pointerId, channel: hit.channel };
+      this.canvas.setPointerCapture(pointerId);
+      this.audio.setVolume(hit.channel, sliderLevelAt(hit.channel, x, VIEW_W));
+    }
   }
 
   private handleGlobalKeyPress(code: string): void {
@@ -376,6 +446,8 @@ export class Game {
         this.state = 'PAUSED';
         this.audio.playUI();
       }
+      const slot = ['Digit1', 'Digit2', 'Digit3'].indexOf(code);
+      if (slot >= 0 && this.getActiveBoss()) this.selectArchetype(ARCHETYPE_ORDER[slot]);
       return;
     }
 
@@ -440,6 +512,7 @@ export class Game {
     this.currentZoneId = this.player.respawnZone;
     this.player.resetAt(this.player.respawnX, this.player.respawnY);
     this.projectiles = [];
+    this.effects.clear();
     this.audio.setBossMode(false);
     ALL_ZONES.forEach((zid) => {
       this.enemiesByZone[zid] = this.world[zid].enemySpawns
@@ -459,6 +532,7 @@ export class Game {
     this.player.vx = 0;
     this.player.vy = 0;
     this.projectiles = [];
+    this.effects.clear();
     this.pulseWaves = [];
     this.zoneFade = 0.95;
     this.zoneBannerTimer = 3.2;
@@ -538,6 +612,9 @@ export class Game {
       projectiles: this.projectiles,
       particles: this.particles,
       pulseWaves: this.pulseWaves,
+      effects: this.effects,
+      stance: this.stance,
+      audio: this.audio,
       camX: this.camX,
       camY: this.camY,
       shakeX,
@@ -563,6 +640,7 @@ export class Game {
       hasDash: this.player.hasDash,
       dashReady: this.player.dashCooldown <= 0,
       muted: this.audio.muted,
+      archetype: this.getActiveBoss() ? this.stance.active : null,
     });
 
     requestAnimationFrame(this.loop);
@@ -603,6 +681,7 @@ export class Game {
     }
 
     this.playTime += dt;
+    this.stance.update(dt);
     this.zoneBannerTimer = Math.max(0, this.zoneBannerTimer - dt);
     this.zoneFade = Math.max(0, this.zoneFade - dt * 2.2);
     this.shakeTrauma = Math.max(0, this.shakeTrauma - dt * 2.6);
@@ -677,8 +756,13 @@ export class Game {
       this.checkSlashHits(zone, enemies);
     }
 
-    this.updateEnemies(dt, zone, enemies);
-    this.updateProjectiles(dt, zone, enemies);
+    if (this.enemyFreezeTimer > 0) {
+      this.enemyFreezeTimer -= dt;
+    } else {
+      this.updateEnemies(dt, zone, enemies);
+      this.updateProjectiles(dt, zone, enemies);
+    }
+    this.effects.update(dt);
 
     for (let i = this.pulseWaves.length - 1; i >= 0; i--) {
       const w = this.pulseWaves[i];
@@ -794,9 +878,7 @@ export class Game {
       if (dist <= pulseRadius + 30) {
         if (e.type === 'boss') {
           if (e.aiState === 'telegraph' || e.aiState === 'bell_cast') {
-            e.aiState = 'stunned';
-            e.stateTimer = 2.6;
-            e.vx = 0;
+            staggerBoss(e);
             e.hp = Math.max(1, e.hp - (2 + spiritPulseDmg));
             e.hurtFlash = 0.25;
             this.hitstopTimer = 0.085;
@@ -845,8 +927,9 @@ export class Game {
       if (e.aiState === 'dead' || this.player.slash.hitIds.has(e.id)) continue;
       if (rectsOverlap(hb, e)) {
         this.player.slash.hitIds.add(e.id);
-        const dmg = e.aiState === 'stunned' ? baseDmg * 2 : baseDmg;
-        e.hp -= dmg;
+        const stunBonus = e.aiState === 'stunned' ? 2 : 1;
+        const dmg = e.type === 'boss' ? this.damageBoss(e, baseDmg) : baseDmg * stunBonus;
+        if (e.type !== 'boss') e.hp -= dmg;
         e.hurtFlash = 0.16;
         this.player.energy = Math.min(this.player.maxEnergy, this.player.energy + 16);
 
@@ -900,6 +983,31 @@ export class Game {
     }
   }
 
+  private getActiveBoss(): Enemy | undefined {
+    return this.enemiesByZone[this.currentZoneId].find((e) => e.type === 'boss' && e.activated && e.aiState !== 'dead');
+  }
+
+  private selectArchetype(archetype: ArchetypeTag): void {
+    const { reason } = this.stance.select(archetype);
+    if (reason === 'ok') this.audio.playArchetypeSwitch(archetype);
+    else if (reason === 'cooldown') this.audio.playArchetypeDenied();
+  }
+
+  /** Returns the damage dealt. Hits fill the stagger bar, or crit while the boss is staggered. */
+  private damageBoss(boss: Enemy, baseDamage: number): number {
+    const staggered = boss.aiState === 'stunned';
+    const bonus = getStaggeredDamage(boss, this.stance.active);
+    const damage = staggered ? baseDamage * bonus.multiplier : baseDamage;
+    boss.hp -= damage;
+    if (staggered) {
+      const core = this.renderer.getEnemyCore(boss);
+      this.effects.crit(core.x, core.y, damage, this.stance.active, bonus);
+    } else if (boss.activated) {
+      applyStagger(boss, STAGGER_PER_HIT);
+    }
+    return damage;
+  }
+
   private onBossDefeated(boss: Enemy): void {
     this.defeatedBosses.add(boss.id);
     this.audio.setBossMode(false);
@@ -939,6 +1047,12 @@ export class Game {
         e.stateTimer -= dt;
         e.vx *= Math.pow(0.05, dt);
         e.x += e.vx * dt;
+        // A full stagger bar can catch a boss in mid-leap
+        const floorY = zone.groundY - e.h;
+        if (e.type === 'boss' && e.y < floorY) {
+          e.vy += 1750 * dt;
+          e.y = Math.min(floorY, e.y + e.vy * dt);
+        }
         if (e.stateTimer <= 0) {
           e.aiState = 'patrol';
           e.attackCooldown = 0.65;
@@ -1068,9 +1182,9 @@ export class Game {
       return;
     }
 
-    b.phase = b.hp <= b.maxHp * 0.5 ? 2 : 1;
-    const tierBoost = 1 + ((b.bossVariant ?? 3) - 1) * 0.06;
-    const speedMult = (b.phase === 2 ? 1.24 : 1.0) * tierBoost;
+    const pacing = getBossPacing(b);
+    b.phase = pacing.phase;
+    const speedMult = pacing.speedMult;
 
     if (b.aiState === 'patrol') {
       b.facing = dx >= 0 ? 1 : -1;
@@ -1084,12 +1198,13 @@ export class Game {
         const roll = Math.random();
         if (dist < 260 && roll < 0.5) {
           b.aiState = 'telegraph';
-          b.stateTimer = b.phase === 2 ? 0.55 : 0.7;
+          b.stateTimer = b.windUpSeconds = pacing.telegraphSeconds;
           b.hitThisSwing = false;
           this.audio.playTelegraph();
         } else if (roll < 0.78) {
           b.aiState = 'bell_cast';
-          b.stateTimer = 0.68;
+          b.stateTimer = b.windUpSeconds = pacing.castSeconds;
+          b.lockOn = Math.random() < LOCK_ON_CHANCE ? { x: this.player.cx, y: this.player.cy } : undefined;
           this.audio.playTelegraph();
         } else {
           b.aiState = 'leap';
@@ -1139,10 +1254,14 @@ export class Game {
     } else if (b.aiState === 'bell_cast') {
       b.facing = dx >= 0 ? 1 : -1;
       b.stateTimer -= dt;
+      updateLockOn(b, this.player.cx, this.player.cy);
       if (b.stateTimer <= 0) {
         this.audio.playPulse();
         const variant = b.bossVariant ?? 3;
-        if (variant === 2) {
+        if (b.lockOn) {
+          this.fireLockedShot(b, b.lockOn, speedMult);
+          b.lockOn = undefined;
+        } else if (variant === 2) {
           // Stage 2: Discipline Proctor — Fast twin-row detention chain bolts
           for (const rowY of [0.3, 0.72]) {
             this.projectiles.push({
@@ -1263,8 +1382,53 @@ export class Game {
       b.stateTimer -= dt;
       if (b.stateTimer <= 0) {
         b.aiState = 'patrol';
-        b.stateTimer = b.phase === 2 ? 0.62 : 0.9;
+        b.stateTimer = pacing.restSeconds;
       }
+    }
+  }
+
+  private fireLockedShot(b: Enemy, target: { x: number; y: number }, speedMult: number): void {
+    const core = this.renderer.getEnemyCore(b);
+    if (LOCK_ON_STYLE[(b.bossVariant ?? 3) as StageId] === 'orb') {
+      const angle = Math.atan2(target.y - core.y, target.x - core.x);
+      this.projectiles.push({
+        x: core.x,
+        y: core.y,
+        vx: Math.cos(angle) * LOCK_ON_ORB_SPEED * speedMult,
+        vy: Math.sin(angle) * LOCK_ON_ORB_SPEED * speedMult,
+        radius: 14,
+        life: 2.4,
+        maxLife: 2.4,
+        color: '#ff4d6d',
+        fromBoss: true,
+      });
+      return;
+    }
+
+    this.effects.spawnBeam(core.x, core.y, target.x, target.y);
+    this.addShake(0.3);
+    const { cx, cy, w } = this.player;
+    if (distanceToSegment(cx, cy, core.x, core.y, target.x, target.y) <= BEAM_RADIUS + w / 2) {
+      this.resolveShotHit(cx, cy, cx >= core.x ? 1 : -1);
+    }
+  }
+
+  /** Applies a shot that reached the player: it either hurts or is dodged by invulnerability. */
+  private resolveShotHit(x: number, y: number, knockDir: 1 | -1): void {
+    if (this.player.takeDamage(1, knockDir, SHOT_INVULN_SECONDS)) {
+      this.effects.spawnBurst(x, y, 'hit');
+      this.audio.playHurt();
+      this.addShake(0.42);
+      return;
+    }
+
+    const boss = this.getActiveBoss();
+    if (boss && this.player.tryPerfectDodge()) {
+      applyStagger(boss, PERFECT_DODGE_STAGGER);
+      this.effects.perfectDodge(x, y, PERFECT_DODGE_STAGGER);
+      this.enemyFreezeTimer = PERFECT_DODGE_FREEZE_SECONDS;
+    } else {
+      this.effects.spawnBurst(x, y, 'evade');
     }
   }
 
@@ -1289,7 +1453,8 @@ export class Game {
           if (e.aiState === 'dead' || pr.hitIds?.has(e.id)) continue;
           if (rectsOverlap(prRect, e)) {
             pr.hitIds?.add(e.id);
-            e.hp -= pr.damage ?? 2;
+            if (e.type === 'boss') this.damageBoss(e, pr.damage ?? 2);
+            else e.hp -= pr.damage ?? 2;
             e.hurtFlash = 0.2;
             this.audio.playHit(true);
             this.spawnSparks(e.x + e.w / 2, e.y + e.h * 0.45, 16, pr.color, 250, true);
@@ -1306,13 +1471,8 @@ export class Game {
       }
 
       if (rectsOverlap(pRect, prRect)) {
-        const knockDir = pr.vx >= 0 ? 1 : -1;
-        if (this.player.takeDamage(1, knockDir)) {
-          this.audio.playHurt();
-          this.addShake(0.42);
-          this.spawnSparks(pr.x, pr.y, 14, pr.color, 210, true);
-          this.projectiles.splice(i, 1);
-        }
+        this.resolveShotHit(pr.x, pr.y, pr.vx >= 0 ? 1 : -1);
+        this.projectiles.splice(i, 1);
       }
     }
   }

@@ -1,5 +1,8 @@
 import { GameAssets } from './assets';
-import { getTelegraphCue } from './game/bossStateMachine';
+import type { SoundEngine } from './audio';
+import type { ArchetypeStance } from './game/archetypeStance';
+import { getTelegraphCue, getTelegraphProgress, LOCK_ON_FREEZE_AT } from './game/bossStateMachine';
+import type { CombatEffects } from './game/combatEffects';
 import { EnemyModels } from './game/enemyModels';
 import type { DrawnModel } from './game/enemyModelRenderer';
 import { AtmosphericLighting, LightSource } from './lighting';
@@ -17,6 +20,7 @@ import {
   PulseWave,
   ZoneData,
 } from './types';
+import { renderBossHud } from './ui/bossHudOverlay';
 
 export interface RenderContextData {
   state: GameState;
@@ -31,6 +35,9 @@ export interface RenderContextData {
   projectiles: Projectile[];
   particles: Particle[];
   pulseWaves: PulseWave[];
+  effects: CombatEffects;
+  stance: ArchetypeStance;
+  audio: SoundEngine;
   camX: number;
   camY: number;
   shakeX: number;
@@ -131,6 +138,7 @@ export class GameRenderer {
     this.renderEnemies(ctx, assets, data.enemies, data.time, cx);
     this.renderPlayer(ctx, assets, data.player, data.time);
     this.renderProjectiles(ctx, data.projectiles);
+    data.effects.draw(ctx);
     this.renderPulseWaves(ctx, data.pulseWaves);
     this.renderParticles(ctx, data.particles);
 
@@ -914,6 +922,45 @@ export class GameRenderer {
     }
   }
 
+  /** Weak point in world pixels: the model's Socket_Core, or the sprite's chest. */
+  public getEnemyCore(e: Enemy): { x: number; y: number } {
+    const model = this.drawnModels.get(e.id);
+    return model ? { x: model.coreX, y: model.coreY } : { x: e.x + e.w / 2, y: e.y + e.h * 0.45 };
+  }
+
+  /** Core marker whose ring grows as the wind-up nears its end, plus the aim line of a locked shot. */
+  private drawBossCore(ctx: CanvasRenderingContext2D, boss: Enemy, time: number): void {
+    const core = this.getEnemyCore(boss);
+    const progress = getTelegraphProgress(boss);
+    ctx.save();
+
+    if (boss.lockOn) {
+      ctx.globalAlpha = 0.85;
+      ctx.strokeStyle = progress >= LOCK_ON_FREEZE_AT ? '#ff2a55' : '#fbbf24';
+      ctx.lineWidth = progress >= LOCK_ON_FREEZE_AT ? 3 : 2;
+      ctx.beginPath();
+      ctx.moveTo(core.x, core.y);
+      ctx.lineTo(boss.lockOn.x, boss.lockOn.y);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(boss.lockOn.x, boss.lockOn.y, 16, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.arc(core.x, core.y, 8 * (1 + Math.sin(time * 10) * 0.14), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.85;
+    ctx.strokeStyle = progress > 0 ? '#fb7185' : '#38bdf8';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(core.x, core.y, 19 * (1 + progress * 0.85), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   private renderEnemies(ctx: CanvasRenderingContext2D, assets: GameAssets, enemies: Enemy[], time: number, viewX: number): void {
     this.drawnModels.clear();
     for (const e of enemies) {
@@ -998,6 +1045,8 @@ export class GameRenderer {
         }
       }
 
+      if (e.type === 'boss' && e.activated) this.drawBossCore(ctx, e, time);
+
       const labelY = model ? Math.min(model.top, e.y) : e.y;
       const cue = getTelegraphCue(e);
       if (cue) {
@@ -1008,7 +1057,8 @@ export class GameRenderer {
           ctx.strokeStyle = `rgba(245, 195, 104, ${0.4 + 0.4 * Math.sin(time * 16)})`;
           ctx.lineWidth = 2.5;
           ctx.beginPath();
-          ctx.arc(model?.coreX ?? e.x + e.w / 2, model?.coreY ?? e.y + e.h * 0.45, 78 + Math.sin(time * 12) * 8, 0, Math.PI * 2);
+          const core = this.getEnemyCore(e);
+          ctx.arc(core.x, core.y, 78 + Math.sin(time * 12) * 8, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
         }
@@ -1388,11 +1438,14 @@ export class GameRenderer {
       ctx.fillText('[L/SHIFT] DASH', barX + 165, barY + 25);
     }
 
+    const boss = data.enemies.find((e) => e.type === 'boss' && e.activated && e.aiState !== 'dead');
+
     // Top-right Memory Echoes & Zone name indicator (offset neatly left of mobile utility buttons)
     ctx.textAlign = 'right';
     ctx.fillStyle = 'rgba(232, 236, 248, 0.88)';
     ctx.font = '600 14px Cinzel, serif';
-    ctx.fillText(data.zone.name.toUpperCase(), VIEW_W - 118, 36);
+    // Long zone names would run into the boss HUD
+    if (!boss) ctx.fillText(data.zone.name.toUpperCase(), VIEW_W - 118, 36);
 
     ctx.fillStyle = '#67d8e8';
     ctx.font = '15px "Cormorant Garamond", serif';
@@ -1469,35 +1522,7 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // Boss Health Bar when Warden of Silence is active!
-    const boss = data.enemies.find((e) => e.type === 'boss' && e.activated && e.aiState !== 'dead');
-    if (boss) {
-      const bw = 540;
-      const bx = VIEW_W / 2 - bw / 2;
-      const by = VIEW_H - 54;
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#f6e8d2';
-      ctx.font = '600 16px Cinzel, serif';
-      ctx.fillText((boss.bossName ?? 'THE WARDEN OF SILENCE').toUpperCase(), VIEW_W / 2, by - 10);
-
-      ctx.fillStyle = 'rgba(10, 8, 22, 0.85)';
-      this.roundRect(ctx, bx, by, bw, 14, 7);
-      ctx.fill();
-
-      const frac = Math.max(0, boss.hp / boss.maxHp);
-      const bg = ctx.createLinearGradient(bx, by, bx + bw, by);
-      bg.addColorStop(0, '#8d2d6b');
-      bg.addColorStop(0.55, '#e85d96');
-      bg.addColorStop(1, '#f5c368');
-      ctx.fillStyle = bg;
-      this.roundRect(ctx, bx + 2, by + 2, (bw - 4) * frac, 10, 5);
-      ctx.fill();
-
-      ctx.strokeStyle = 'rgba(245, 195, 104, 0.72)';
-      ctx.lineWidth = 1.5;
-      this.roundRect(ctx, bx, by, bw, 14, 7);
-      ctx.stroke();
-    }
+    renderBossHud(ctx, VIEW_W, VIEW_H, data.camX, data.camY, data.time, boss, data.effects, data.stance, data.audio);
 
     ctx.restore();
   }

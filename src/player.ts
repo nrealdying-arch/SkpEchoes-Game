@@ -22,6 +22,10 @@ export interface SlashArc {
   hitIds: Set<string>;
 }
 
+const DASH_GUARD_SECONDS = 0.35;
+const PERFECT_DODGE_WINDOW = 0.16;
+const PERFECT_DODGE_COOLDOWN = 0.35;
+
 export class Player {
   public characterId: CharacterId = 'spirit';
   public characterDef: CharacterDef = CHARACTER_DEFS.spirit;
@@ -51,6 +55,10 @@ export class Player {
 
   public dashTimer = 0;
   public dashCooldown = 0;
+  /** Protection from the start of a dash; outlasts the movement itself. */
+  private dashGuardTimer = 0;
+  private perfectDodgeTimer = 0;
+  private perfectDodgeCooldown = 0;
   public airDashAvailable = true;
 
   public slashCooldown = 0;
@@ -111,13 +119,27 @@ export class Player {
     this.shieldTimer = 0;
     this.hurtTimer = 0;
     this.dashTimer = 0;
+    this.dashGuardTimer = 0;
+    this.perfectDodgeTimer = 0;
+    this.perfectDodgeCooldown = 0;
     this.slash.active = false;
   }
 
-  public takeDamage(amount: number, knockDir: number): boolean {
-    if (this.invulnTimer > 0 || this.dashTimer > 0 || this.shieldTimer > 0) return false;
+  public get invulnerable(): boolean {
+    return this.invulnTimer > 0 || this.dashGuardTimer > 0 || this.shieldTimer > 0;
+  }
+
+  /** True once per well-timed dash, when a shot arrives just after the dash began. */
+  public tryPerfectDodge(): boolean {
+    if (this.perfectDodgeTimer <= 0 || this.perfectDodgeCooldown > 0) return false;
+    this.perfectDodgeCooldown = PERFECT_DODGE_COOLDOWN;
+    return true;
+  }
+
+  public takeDamage(amount: number, knockDir: number, invulnSeconds = 1.05): boolean {
+    if (this.invulnerable) return false;
     this.hp = Math.max(0, this.hp - amount);
-    this.invulnTimer = 1.05;
+    this.invulnTimer = invulnSeconds;
     this.hurtTimer = 0.24;
     const knockMult = this.characterId === 'aegis' ? 0.55 : 1;
     this.vx = knockDir * 320 * knockMult;
@@ -146,6 +168,9 @@ export class Player {
     this.shieldTimer = Math.max(0, this.shieldTimer - dt);
     this.hurtTimer = Math.max(0, this.hurtTimer - dt);
     this.dashCooldown = Math.max(0, this.dashCooldown - dt);
+    this.dashGuardTimer = Math.max(0, this.dashGuardTimer - dt);
+    this.perfectDodgeTimer = Math.max(0, this.perfectDodgeTimer - dt);
+    this.perfectDodgeCooldown = Math.max(0, this.perfectDodgeCooldown - dt);
     this.slashCooldown = Math.max(0, this.slashCooldown - dt);
     this.pulseCooldown = Math.max(0, this.pulseCooldown - dt);
     this.pulseGlowTimer = Math.max(0, this.pulseGlowTimer - dt);
@@ -185,6 +210,8 @@ export class Player {
     // Lantern-Dash initiation
     if (input.dashPressed && this.hasDash && this.dashCooldown <= 0 && this.airDashAvailable && this.hurtTimer <= 0) {
       this.dashTimer = 0.205;
+      this.dashGuardTimer = DASH_GUARD_SECONDS;
+      this.perfectDodgeTimer = PERFECT_DODGE_WINDOW;
       this.dashCooldown = this.characterDef.dashCooldown;
       if (!this.grounded) this.airDashAvailable = false;
       this.vx = this.facing * 830;
