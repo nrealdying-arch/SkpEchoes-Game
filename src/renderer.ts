@@ -84,8 +84,22 @@ export class GameRenderer {
   /** Enemies drawn as 3D models this frame, by enemy id. */
   private drawnModels = new Map<string, DrawnModel>();
 
+  private reducedEffects = false;
+
   constructor() {
     this.lighting = new AtmosphericLighting(VIEW_W, VIEW_H);
+  }
+
+  /** Reduced effects draw no blurred glows, the slowest part of a crowded fight. */
+  public setReducedEffects(reduced: boolean): void {
+    this.reducedEffects = reduced;
+    this.lighting.setReduced(reduced);
+  }
+
+  private setGlow(ctx: CanvasRenderingContext2D, color: string, blur: number): void {
+    if (this.reducedEffects) return;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = blur;
   }
 
   public updateAtmosphere(dt: number): void {
@@ -873,8 +887,7 @@ export class GameRenderer {
       ctx.strokeStyle = `rgba(94, 234, 212, ${0.85 * sPulse})`;
       ctx.fillStyle = `rgba(56, 189, 248, ${0.14 * sPulse})`;
       ctx.lineWidth = 3;
-      ctx.shadowColor = '#38bdf8';
-      ctx.shadowBlur = 16;
+      this.setGlow(ctx, '#38bdf8', 16);
       ctx.beginPath();
       ctx.arc(player.cx, player.cy, 44 + Math.sin(time * 8) * 3, 0, Math.PI * 2);
       ctx.fill();
@@ -896,8 +909,7 @@ export class GameRenderer {
       ctx.strokeStyle = player.characterDef.primaryColor;
       ctx.globalAlpha = alpha * 0.95;
       ctx.lineWidth = 8.5 * (1 - progress * 0.45);
-      ctx.shadowColor = player.characterDef.primaryColor;
-      ctx.shadowBlur = 18;
+      this.setGlow(ctx, player.characterDef.primaryColor, 18);
       ctx.beginPath();
       ctx.arc(14, 0, 66, -1.18, 1.18);
       ctx.stroke();
@@ -906,8 +918,7 @@ export class GameRenderer {
       ctx.strokeStyle = player.characterDef.secondaryColor;
       ctx.globalAlpha = alpha * 0.98;
       ctx.lineWidth = 4.5 * (1 - progress * 0.35);
-      ctx.shadowColor = player.characterDef.secondaryColor;
-      ctx.shadowBlur = 14;
+      this.setGlow(ctx, player.characterDef.secondaryColor, 14);
       ctx.beginPath();
       ctx.arc(18, 0, 56, -1.0, 1.0);
       ctx.stroke();
@@ -1118,9 +1129,16 @@ export class GameRenderer {
   private renderProjectiles(ctx: CanvasRenderingContext2D, projectiles: Projectile[]): void {
     for (const pr of projectiles) {
       ctx.save();
-      ctx.shadowColor = pr.color;
-      ctx.shadowBlur = 16;
+      this.setGlow(ctx, pr.color, 16);
       ctx.fillStyle = pr.color;
+      if (this.reducedEffects) {
+        // A flat halo keeps shots as easy to see as their glow does
+        ctx.globalAlpha = 0.3;
+        ctx.beginPath();
+        ctx.arc(pr.x, pr.y, pr.radius * 1.7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
       ctx.beginPath();
       ctx.arc(pr.x, pr.y, pr.radius, 0, Math.PI * 2);
       ctx.fill();
@@ -1138,8 +1156,7 @@ export class GameRenderer {
       // Outer Pink SKP Spirit pulse wave
       ctx.strokeStyle = `rgba(255, 114, 192, ${w.alpha})`;
       ctx.lineWidth = 7 * w.alpha;
-      ctx.shadowColor = '#ff63b8';
-      ctx.shadowBlur = 24;
+      this.setGlow(ctx, '#ff63b8', 24);
       ctx.beginPath();
       ctx.arc(w.x, w.y, w.radius, 0, Math.PI * 2);
       ctx.stroke();
@@ -1147,8 +1164,7 @@ export class GameRenderer {
       // Inner Sky-Blue pulse wave
       ctx.strokeStyle = `rgba(98, 232, 255, ${w.alpha * 0.92})`;
       ctx.lineWidth = 3.5 * w.alpha;
-      ctx.shadowColor = '#5ce1ff';
-      ctx.shadowBlur = 18;
+      this.setGlow(ctx, '#5ce1ff', 18);
       ctx.beginPath();
       ctx.arc(w.x, w.y, w.radius * 0.85, 0, Math.PI * 2);
       ctx.stroke();
@@ -1171,10 +1187,7 @@ export class GameRenderer {
       const a = Math.max(0, p.life / p.maxLife);
       ctx.save();
       ctx.globalAlpha = a;
-      if (p.glow) {
-        ctx.shadowColor = p.color;
-        ctx.shadowBlur = 10;
-      }
+      if (p.glow) this.setGlow(ctx, p.color, 10);
       ctx.fillStyle = p.color;
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.size * (0.4 + 0.6 * a), 0, Math.PI * 2);

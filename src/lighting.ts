@@ -17,10 +17,13 @@ export interface AmbientMote {
   kind: 'dust' | 'petal' | 'firefly';
 }
 
+const REDUCED_MOTES = 24;
+
 export class AtmosphericLighting {
   private lightCanvas: HTMLCanvasElement;
   private lightCtx: CanvasRenderingContext2D;
   private motes: AmbientMote[] = [];
+  private reduced = false;
 
   constructor(width: number, height: number) {
     this.lightCanvas = document.createElement('canvas');
@@ -42,6 +45,11 @@ export class AtmosphericLighting {
         kind: r < 0.22 ? 'petal' : r < 0.45 ? 'firefly' : 'dust',
       });
     }
+  }
+
+  /** Draws only some of the motes. */
+  public setReduced(reduced: boolean): void {
+    this.reduced = reduced;
   }
 
   public updateMotes(dt: number, width: number, height: number): void {
@@ -122,7 +130,8 @@ export class AtmosphericLighting {
 
   public renderAmbientMotes(ctx: CanvasRenderingContext2D, camX: number): void {
     ctx.save();
-    for (const m of this.motes) {
+    const motes = this.reduced ? this.motes.slice(0, REDUCED_MOTES) : this.motes;
+    for (const m of motes) {
       const px = ((m.x - camX * 0.25) % 1280 + 1280) % 1280;
       const pulse = 0.45 + 0.55 * Math.sin(m.phase * 1.4);
       if (m.kind === 'petal') {

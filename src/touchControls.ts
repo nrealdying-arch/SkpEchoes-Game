@@ -22,6 +22,7 @@ export interface TouchCallbacks {
   onIntroSkip: () => void;
   onRestart: () => void;
   onAudioToggle: () => void;
+  onEffectsToggle: () => void;
   onUserInteract: () => void;
   onSelectArchetype: (archetype: ArchetypeTag) => void;
 }
@@ -33,6 +34,7 @@ export class MobileTouchControls {
   private btnIntroSkip: HTMLButtonElement | null;
   private pauseActions: HTMLElement | null;
   private btnPauseAudio: HTMLButtonElement | null;
+  private btnPauseEffects: HTMLButtonElement | null;
   private btnInteract: HTMLButtonElement | null;
   private btnPulse: HTMLButtonElement | null;
   private btnDash: HTMLButtonElement | null;
@@ -57,6 +59,7 @@ export class MobileTouchControls {
     this.btnIntroSkip = document.getElementById('btn-intro-skip') as HTMLButtonElement | null;
     this.pauseActions = document.getElementById('mobile-pause-actions');
     this.btnPauseAudio = document.getElementById('btn-pause-audio') as HTMLButtonElement | null;
+    this.btnPauseEffects = document.getElementById('btn-pause-effects') as HTMLButtonElement | null;
     this.btnInteract = document.getElementById('btn-interact') as HTMLButtonElement | null;
     this.btnPulse = document.getElementById('btn-pulse') as HTMLButtonElement | null;
     this.btnDash = document.getElementById('btn-dash') as HTMLButtonElement | null;
@@ -198,6 +201,12 @@ export class MobileTouchControls {
       e.stopPropagation();
       this.callbacks.onAudioToggle();
     });
+
+    this.btnPauseEffects?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.callbacks.onEffectsToggle();
+    });
   }
 
   private setPointerAction(pointerId: number, action: TouchAction): void {
@@ -270,6 +279,7 @@ export class MobileTouchControls {
     hasDash: boolean;
     dashReady: boolean;
     muted: boolean;
+    reducedEffects: boolean;
     /** The player's archetype during a boss fight, otherwise null. */
     archetype: ArchetypeTag | null;
   }): void {
@@ -289,6 +299,9 @@ export class MobileTouchControls {
     this.pauseActions?.classList.toggle('hidden', params.state !== 'PAUSED');
     if (this.btnPauseAudio) {
       this.btnPauseAudio.textContent = params.muted ? 'AUDIO: OFF' : 'AUDIO: ON';
+    }
+    if (this.btnPauseEffects) {
+      this.btnPauseEffects.textContent = params.reducedEffects ? 'EFFECTS: LOW' : 'EFFECTS: FULL';
     }
 
     if (showGameplayTouch) {

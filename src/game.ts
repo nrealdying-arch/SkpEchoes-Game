@@ -1,6 +1,12 @@
 import { GameAssets, loadAllAssets } from './assets';
 import { SoundEngine, type AudioChannel } from './audio';
 import { CHARACTER_ARCHETYPE, LOCK_ON_STYLE, PERFECT_DODGE_STAGGER, STAGGER_PER_HIT } from './config/bosses.config';
+import {
+  FULL_EFFECTS,
+  prefersReducedEffects,
+  REDUCED_EFFECTS,
+  REDUCED_EFFECTS_STORAGE_KEY,
+} from './config/effects.config';
 import { getBossDisplayName, type ArchetypeTag, type StageId } from './config/monsters.config';
 import { ArchetypeStance } from './game/archetypeStance';
 import {
@@ -13,6 +19,7 @@ import {
 } from './game/bossStateMachine';
 import { BEAM_RADIUS, CombatEffects } from './game/combatEffects';
 import { InputState, Player } from './player';
+import { readPreference, savePreference } from './preferences';
 import { GameRenderer, VIEW_H, VIEW_W } from './renderer';
 import { MobileTouchControls } from './touchControls';
 import {
@@ -81,6 +88,8 @@ export class Game {
   private particles: Particle[] = [];
   private pulseWaves: PulseWave[] = [];
   private effects = new CombatEffects();
+  private reducedEffects = false;
+  private effectsBudget = FULL_EFFECTS;
   private stance = new ArchetypeStance();
 
   // Camera & feel
@@ -133,15 +142,29 @@ export class Game {
       onAudioToggle: () => {
         this.audio.toggleMute();
       },
+      onEffectsToggle: () => {
+        this.setReducedEffects(!this.reducedEffects);
+        savePreference(REDUCED_EFFECTS_STORAGE_KEY, this.reducedEffects);
+        this.audio.playUI();
+      },
       onUserInteract: () => {
         this.audio.unlock();
       },
       onSelectArchetype: (archetype) => this.selectArchetype(archetype),
     });
 
+    const savedChoice = readPreference(REDUCED_EFFECTS_STORAGE_KEY);
+    this.setReducedEffects(typeof savedChoice === 'boolean' ? savedChoice : prefersReducedEffects());
     this.bindInputs();
     this.resetCampaign();
     void this.init();
+  }
+
+  private setReducedEffects(reduced: boolean): void {
+    this.reducedEffects = reduced;
+    this.effectsBudget = reduced ? REDUCED_EFFECTS : FULL_EFFECTS;
+    this.effects.maxPopups = this.effectsBudget.maxPopups;
+    this.renderer.setReducedEffects(reduced);
   }
 
   private async init(): Promise<void> {
@@ -299,6 +322,8 @@ export class Game {
       this.keys.clear();
       this.pressedKeys.clear();
     });
+
+    document.addEventListener('visibilitychange', () => this.audio.setPageHidden(document.hidden));
 
     this.canvas.addEventListener('pointerdown', (e) => {
       this.audio.unlock();
@@ -550,7 +575,9 @@ export class Game {
   }
 
   private spawnSparks(x: number, y: number, count: number, color: string, speed = 220, glow = true): void {
-    for (let i = 0; i < count; i++) {
+    const { maxParticles, sparkRatio } = this.effectsBudget;
+    const sparks = Math.ceil(count * sparkRatio);
+    for (let i = 0; i < sparks; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = speed * (0.35 + Math.random() * 0.85);
       this.particles.push({
@@ -566,6 +593,7 @@ export class Game {
         gravity: 340,
       });
     }
+    if (this.particles.length > maxParticles) this.particles.splice(0, this.particles.length - maxParticles);
   }
 
   private loop = (now: number): void => {
@@ -640,6 +668,7 @@ export class Game {
       hasDash: this.player.hasDash,
       dashReady: this.player.dashCooldown <= 0,
       muted: this.audio.muted,
+      reducedEffects: this.reducedEffects,
       archetype: this.getActiveBoss() ? this.stance.active : null,
     });
 

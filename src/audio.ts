@@ -1,6 +1,7 @@
 // Procedural Web Audio API soundscape & indie game SFX synthesizer
 
 import type { ArchetypeTag } from './config/monsters.config';
+import { readPreference, savePreference } from './preferences';
 
 const SOUND_PREF_STORAGE_KEY = 'skp_echoes_hud_sound_enabled';
 const VOLUME_PREF_STORAGE_KEY = 'skp_echoes_audio_volumes_v1';
@@ -16,22 +17,6 @@ const ARCHETYPE_TONE: Record<ArchetypeTag, readonly [number, number]> = {
   mobility: [440, 660],
   scan: [523.25, 783.99],
 };
-
-function readPreference(key: string): unknown {
-  try {
-    return JSON.parse(localStorage.getItem(key) ?? 'null');
-  } catch {
-    return null; // storage can be blocked, or hold something unreadable
-  }
-}
-
-function savePreference(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // the choice still holds for this visit
-  }
-}
 
 function loadVolumes(): AudioVolumes {
   const saved = readPreference(VOLUME_PREF_STORAGE_KEY) as Partial<AudioVolumes> | null;
@@ -79,6 +64,12 @@ export class SoundEngine {
     if (!this.ambientRunning) {
       this.startAmbient();
     }
+  }
+
+  /** Stops the audio thread while the page is hidden; phones would keep playing it in the background. */
+  public setPageHidden(hidden: boolean): void {
+    if (!this.ctx) return;
+    void (hidden ? this.ctx.suspend() : this.ctx.resume());
   }
 
   public toggleMute(): boolean {
