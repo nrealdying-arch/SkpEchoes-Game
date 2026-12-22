@@ -1687,6 +1687,7 @@ export class GameRenderer {
 
     // Contextual interact prompt near Shrine / Portal / Relic
     if (data.nearbyPrompt && data.state === 'PLAYING') {
+      ctx.font = '600 15px Cinzel, serif';
       const pw = Math.max(220, ctx.measureText(data.nearbyPrompt).width + 58);
       ctx.fillStyle = 'rgba(8, 12, 26, 0.82)';
       this.roundRect(ctx, VIEW_W / 2 - pw / 2, VIEW_H - 92, pw, 36, 18);
@@ -1696,7 +1697,6 @@ export class GameRenderer {
       ctx.stroke();
       ctx.textAlign = 'center';
       ctx.fillStyle = '#fdf0d0';
-      ctx.font = '600 15px Cinzel, serif';
       ctx.fillText(data.nearbyPrompt, VIEW_W / 2, VIEW_H - 69);
     }
 
