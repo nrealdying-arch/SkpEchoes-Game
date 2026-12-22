@@ -66,6 +66,12 @@ export class SoundEngine {
     }
   }
 
+  /** Stops the audio thread while the page is hidden; phones would keep playing it in the background. */
+  public setPageHidden(hidden: boolean): void {
+    if (!this.ctx) return;
+    void (hidden ? this.ctx.suspend() : this.ctx.resume());
+  }
+
   public toggleMute(): boolean {
     this.muted = !this.muted;
     savePreference(SOUND_PREF_STORAGE_KEY, !this.muted);

@@ -50,6 +50,13 @@ import { GATE_WIDTH, getArenaEntranceX, StagePacingController } from './game/sta
 import { WaveMobManager } from './game/waveMobManager';
 import { InputState, Player } from './player';
 import { GameRenderer, VIEW_H, VIEW_W } from './renderer';
+import {
+  FULL_EFFECTS,
+  prefersReducedEffects,
+  REDUCED_EFFECTS,
+  REDUCED_EFFECTS_STORAGE_KEY,
+} from './config/effects.config';
+import { readPreference, savePreference } from './preferences';
 import { MobileTouchControls } from './touchControls';
 import {
   ALL_ZONES,
@@ -204,6 +211,9 @@ export class Game {
   private volumeDrag: { pointerId: number; channel: AudioChannel } | null = null;
   private touchControls: MobileTouchControls;
 
+  private reducedEffects = false;
+  private effectsBudget = FULL_EFFECTS;
+
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.canvas.width = VIEW_W;
@@ -229,6 +239,11 @@ export class Game {
       onAudioToggle: () => {
         this.audio.toggleMute();
       },
+      onEffectsToggle: () => {
+        this.setReducedEffects(!this.reducedEffects);
+        savePreference(REDUCED_EFFECTS_STORAGE_KEY, this.reducedEffects);
+        this.audio.playUI();
+      },
       onUserInteract: () => {
         this.audio.unlock();
       },
@@ -238,9 +253,18 @@ export class Game {
       },
     });
 
+    const savedChoice = readPreference(REDUCED_EFFECTS_STORAGE_KEY);
+    this.setReducedEffects(typeof savedChoice === 'boolean' ? savedChoice : prefersReducedEffects());
     this.bindInputs();
     this.resetCampaign();
     void this.init();
+  }
+
+  private setReducedEffects(reduced: boolean): void {
+    this.reducedEffects = reduced;
+    this.effectsBudget = reduced ? REDUCED_EFFECTS : FULL_EFFECTS;
+    this.effects.maxPopups = this.effectsBudget.maxPopups;
+    this.renderer.setReducedEffects(reduced);
   }
 
   private async init(): Promise<void> {
@@ -418,6 +442,8 @@ export class Game {
       this.keys.clear();
       this.pressedKeys.clear();
     });
+
+    document.addEventListener('visibilitychange', () => this.audio.setPageHidden(document.hidden));
 
     this.canvas.addEventListener('pointerdown', (e) => {
       this.audio.unlock();
@@ -765,7 +791,9 @@ export class Game {
   }
 
   private spawnSparks(x: number, y: number, count: number, color: string, speed = 220, glow = true): void {
-    for (let i = 0; i < count; i++) {
+    const { maxParticles, sparkRatio } = this.effectsBudget;
+    const sparks = Math.ceil(count * sparkRatio);
+    for (let i = 0; i < sparks; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = speed * (0.35 + Math.random() * 0.85);
       this.particles.push({
@@ -781,6 +809,7 @@ export class Game {
         gravity: 340,
       });
     }
+    if (this.particles.length > maxParticles) this.particles.splice(0, this.particles.length - maxParticles);
   }
 
   private loop = (now: number): void => {
@@ -875,6 +904,7 @@ export class Game {
       inGauntlet: this.gauntlet !== null,
       archetype: this.canSwitchArchetype ? this.stance.active : null,
       echoArts,
+      reducedEffects: this.reducedEffects,
     });
 
     requestAnimationFrame(this.loop);

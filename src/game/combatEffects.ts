@@ -1,3 +1,4 @@
+import { FULL_EFFECTS } from '../config/effects.config';
 import type { ArchetypeTag } from '../config/monsters.config';
 import type { StaggeredDamage } from './bossStateMachine';
 
@@ -67,6 +68,7 @@ export class CombatEffects {
   private flashAge = FLASH_SECONDS;
   private coreFlash: CoreFlash | null = null;
   public popups: CombatPopup[] = [];
+  public maxPopups = FULL_EFFECTS.maxPopups;
 
   /** Strength of the perfect-dodge screen flash, 1 to 0. */
   public get flash(): number {
@@ -125,7 +127,7 @@ export class CombatEffects {
       popup.age += dt;
       popup.y -= RISE_SPEED[popup.kind] * dt;
     }
-    this.popups = this.popups.filter((p) => p.age < p.seconds);
+    this.popups = this.popups.filter((p) => p.age < p.seconds).slice(-this.maxPopups);
     for (const beam of this.beams) beam.age += dt;
     for (const burst of this.bursts) burst.age += dt;
     this.beams = this.beams.filter((b) => b.age < BEAM_SECONDS);
