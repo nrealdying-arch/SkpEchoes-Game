@@ -1,6 +1,8 @@
 import { GameAssets } from './assets';
 import type { SoundEngine } from './audio';
 import type { ArchetypeStance } from './game/archetypeStance';
+import type { ArenaGimmick } from './game/arenaGimmick';
+import { drawArenaGimmick } from './game/arenaGimmickRenderer';
 import { getTelegraphCue, getTelegraphProgress, LOCK_ON_FREEZE_AT } from './game/bossStateMachine';
 import type { CombatEffects } from './game/combatEffects';
 import { EnemyModels } from './game/enemyModels';
@@ -37,6 +39,7 @@ export interface RenderContextData {
   pulseWaves: PulseWave[];
   effects: CombatEffects;
   stance: ArchetypeStance;
+  arena: ArenaGimmick;
   audio: SoundEngine;
   camX: number;
   camY: number;
@@ -133,6 +136,7 @@ export class GameRenderer {
     this.renderRelics(ctx, assets, data.zone, data.time);
     this.renderGlyphs(ctx, data.zone, data.time);
     this.renderPortals(ctx, data.zone, data.time);
+    drawArenaGimmick(ctx, data.arena, data.zone.groundY, data.time);
 
     // Entities
     this.renderEnemies(ctx, assets, data.enemies, data.time, cx);
@@ -1522,7 +1526,7 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    renderBossHud(ctx, VIEW_W, VIEW_H, data.camX, data.camY, data.time, boss, data.effects, data.stance, data.audio);
+    renderBossHud(ctx, VIEW_W, VIEW_H, data.camX, data.camY, data.time, boss, data.effects, data.stance, data.audio, data.arena);
 
     ctx.restore();
   }

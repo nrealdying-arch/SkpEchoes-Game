@@ -1,6 +1,6 @@
 export type GameState = 'LOADING' | 'TITLE' | 'INTRO' | 'PLAYING' | 'PAUSED' | 'GAME_OVER' | 'VICTORY';
 
-export type ZoneId = 'zone1' | 'zone2' | 'zone3' | 'zone4' | 'zone5' | 'zone6';
+export type ZoneId = 'zone1' | 'zone2' | 'zone3' | 'zone4' | 'zone5' | 'zone6' | 'zone7' | 'zone8' | 'zone9';
 
 export type CharacterId = 'spirit' | 'blade' | 'aegis';
 
@@ -90,7 +90,7 @@ export const CHARACTER_DEFS: Record<CharacterId, CharacterDef> = {
 
 export const CHARACTER_ORDER: CharacterId[] = ['spirit', 'blade', 'aegis'];
 
-export const ALL_ZONES: ZoneId[] = ['zone1', 'zone2', 'zone3', 'zone4', 'zone5', 'zone6'];
+export const ALL_ZONES: ZoneId[] = ['zone1', 'zone2', 'zone3', 'zone4', 'zone5', 'zone6', 'zone7', 'zone8', 'zone9'];
 
 export interface Rect {
   x: number;
@@ -175,7 +175,7 @@ export interface ZoneData {
   subtitle: string;
   width: number;
   height: number;
-  bgKey: 'bg_zone1' | 'bg_zone2' | 'bg_zone3' | 'bg_zone4' | 'bg_zone5' | 'bg_zone6';
+  bgKey: `bg_${ZoneId}`;
   ambientDarkness: number;
   ambientTint: [number, number, number];
   groundY: number;
@@ -235,6 +235,8 @@ export interface Projectile {
   maxLife: number;
   color: string;
   fromBoss?: boolean;
+  /** Downward acceleration, for lobbed shots. */
+  gravity?: number;
   fromPlayer?: boolean;
   damage?: number;
   hitIds?: Set<string>;

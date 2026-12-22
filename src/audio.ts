@@ -125,9 +125,22 @@ export class SoundEngine {
     this.playSweep('sawtooth', 210, 135, 0.09, 0.11, 0.11);
   }
 
-  private playSweep(type: OscillatorType, from: number, to: number, sweep: number, peak: number, length: number): void {
+  public playHazardDodged(): void {
+    this.playSweep('triangle', 660, 990, 0.075, 0.17, 0.12);
+    this.playSweep('sine', 1174.66, 1174.66, 0.01, 0.13, 0.115, 0.065);
+  }
+
+  private playSweep(
+    type: OscillatorType,
+    from: number,
+    to: number,
+    sweep: number,
+    peak: number,
+    length: number,
+    delay = 0
+  ): void {
     if (!this.ctx || !this.channelGains || this.muted) return;
-    const now = this.ctx.currentTime;
+    const now = this.ctx.currentTime + delay;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = type;

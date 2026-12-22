@@ -1,8 +1,15 @@
 import { GameAssets, loadAllAssets } from './assets';
 import { SoundEngine, type AudioChannel } from './audio';
-import { CHARACTER_ARCHETYPE, LOCK_ON_STYLE, PERFECT_DODGE_STAGGER, STAGGER_PER_HIT } from './config/bosses.config';
+import {
+  CHARACTER_ARCHETYPE,
+  HAZARD_DODGE_STAGGER,
+  LOCK_ON_STYLE,
+  PERFECT_DODGE_STAGGER,
+  STAGGER_PER_HIT,
+} from './config/bosses.config';
 import { getBossDisplayName, type ArchetypeTag, type StageId } from './config/monsters.config';
 import { ArchetypeStance } from './game/archetypeStance';
+import { ArenaGimmick } from './game/arenaGimmick';
 import {
   applyStagger,
   distanceToSegment,
@@ -75,6 +82,9 @@ export class Game {
     zone4: [],
     zone5: [],
     zone6: [],
+    zone7: [],
+    zone8: [],
+    zone9: [],
   };
   private defeatedBosses = new Set<string>();
   private projectiles: Projectile[] = [];
@@ -82,6 +92,7 @@ export class Game {
   private pulseWaves: PulseWave[] = [];
   private effects = new CombatEffects();
   private stance = new ArchetypeStance();
+  private arena = new ArenaGimmick();
 
   // Camera & feel
   private camX = 0;
@@ -173,6 +184,7 @@ export class Game {
     this.audio.setBossMode(false);
     this.projectiles = [];
     this.effects.clear();
+    this.arena.reset();
     this.stance.reset(CHARACTER_ARCHETYPE[this.selectedCharacter]);
     this.particles = [];
     this.pulseWaves = [];
@@ -513,6 +525,7 @@ export class Game {
     this.player.resetAt(this.player.respawnX, this.player.respawnY);
     this.projectiles = [];
     this.effects.clear();
+    this.arena.reset();
     this.audio.setBossMode(false);
     ALL_ZONES.forEach((zid) => {
       this.enemiesByZone[zid] = this.world[zid].enemySpawns
@@ -533,6 +546,7 @@ export class Game {
     this.player.vy = 0;
     this.projectiles = [];
     this.effects.clear();
+    this.arena.reset();
     this.pulseWaves = [];
     this.zoneFade = 0.95;
     this.zoneBannerTimer = 3.2;
@@ -614,6 +628,7 @@ export class Game {
       pulseWaves: this.pulseWaves,
       effects: this.effects,
       stance: this.stance,
+      arena: this.arena,
       audio: this.audio,
       camX: this.camX,
       camY: this.camY,
@@ -761,6 +776,7 @@ export class Game {
     } else {
       this.updateEnemies(dt, zone, enemies);
       this.updateProjectiles(dt, zone, enemies);
+      this.updateArena(dt);
     }
     this.effects.update(dt);
 
@@ -1003,7 +1019,7 @@ export class Game {
       const core = this.renderer.getEnemyCore(boss);
       this.effects.crit(core.x, core.y, damage, this.stance.active, bonus);
     } else if (boss.activated) {
-      applyStagger(boss, STAGGER_PER_HIT);
+      applyStagger(boss, STAGGER_PER_HIT * this.arena.getStaggerBonus(this.stance.active));
     }
     return damage;
   }
@@ -1018,7 +1034,7 @@ export class Game {
     this.player.hp = this.player.maxHp;
     this.player.energy = this.player.maxEnergy;
 
-    if (boss.id === 'boss_sovereign') {
+    if (this.currentZoneId === ALL_ZONES[ALL_ZONES.length - 1]) {
       this.bossDefeated = true;
       this.victoryTimer = 1.5;
     } else {
@@ -1327,6 +1343,65 @@ export class Game {
               fromBoss: true,
             });
           }
+        } else if (variant === 7) {
+          // Stage 7: Parcel Warden — Parcels lobbed to land around the player
+          const count = b.phase === 2 ? 4 : 3;
+          const flight = 1.05;
+          const gravity = 1100;
+          const startX = b.x + b.w / 2;
+          const startY = b.y + b.h * 0.3;
+          for (let i = 0; i < count; i++) {
+            const landX = this.player.cx + (i - (count - 1) / 2) * 130;
+            this.projectiles.push({
+              x: startX,
+              y: startY,
+              vx: (landX - startX) / flight,
+              vy: (zone.groundY - startY) / flight - (gravity * flight) / 2,
+              radius: 13,
+              life: flight,
+              maxLife: flight,
+              color: '#34d399',
+              fromBoss: true,
+              gravity,
+            });
+          }
+        } else if (variant === 8) {
+          // Stage 8: Auditorium Architect — Sound waves stepping down like the seating, both ways in later phases
+          const dirs = b.phase === 2 ? [b.facing, -b.facing] : [b.facing];
+          for (const dir of dirs) {
+            for (let i = 0; i < 3; i++) {
+              this.projectiles.push({
+                x: b.x + b.w / 2 + dir * 35,
+                y: b.y + b.h * (0.12 + i * 0.37),
+                vx: dir * (210 + i * 70) * speedMult,
+                vy: 0,
+                radius: 12,
+                life: 3,
+                maxLife: 3,
+                color: i % 2 === 0 ? '#60a5fa' : '#38bdf8',
+                fromBoss: true,
+              });
+            }
+          }
+        } else if (variant === 9) {
+          // Stage 9: Flagship Sovereign — Banner volley fanning up from both sides
+          const perSide = b.phase === 2 ? 4 : 3;
+          for (const dir of [-1, 1]) {
+            for (let i = 0; i < perSide; i++) {
+              const ang = i * 0.42;
+              this.projectiles.push({
+                x: b.x + b.w / 2,
+                y: b.y + b.h * 0.6,
+                vx: dir * Math.cos(ang) * 290 * speedMult,
+                vy: -Math.sin(ang) * 290 * speedMult,
+                radius: 12,
+                life: 2.6,
+                maxLife: 2.6,
+                color: i % 2 === 0 ? '#facc15' : '#f43f5e',
+                fromBoss: true,
+              });
+            }
+          }
         } else {
           // Stage 1 & 3: Classic Bell-Toll Shadow Fan
           const count = b.phase === 2 ? 3 : 2;
@@ -1413,23 +1488,44 @@ export class Game {
     }
   }
 
-  /** Applies a shot that reached the player: it either hurts or is dodged by invulnerability. */
-  private resolveShotHit(x: number, y: number, knockDir: 1 | -1): void {
+  private updateArena(dt: number): void {
+    const boss = this.getActiveBoss();
+    const { cx, cy } = this.player;
+    const pulsed = this.arena.update(dt, boss, cx);
+    if (this.arena.warningStarted) this.audio.playTelegraph();
+    if (!pulsed) return;
+    this.audio.playBossSlam();
+    this.addShake(0.4);
+    if (!this.arena.playerInside) return;
+    const result = this.resolveShotHit(cx, cy, cx >= this.arena.centerX ? 1 : -1, HAZARD_DODGE_STAGGER);
+    if (result === 'hit') return;
+    this.arena.showDodge(result === 'perfect');
+    this.audio.playHazardDodged();
+  }
+
+  /** Applies a shot or arena pulse that reached the player: it either hurts or is dodged by invulnerability. */
+  private resolveShotHit(
+    x: number,
+    y: number,
+    knockDir: 1 | -1,
+    dodgeStagger = Math.round(PERFECT_DODGE_STAGGER * this.arena.getStaggerBonus(this.stance.active))
+  ): 'hit' | 'perfect' | 'evade' {
     if (this.player.takeDamage(1, knockDir, SHOT_INVULN_SECONDS)) {
       this.effects.spawnBurst(x, y, 'hit');
       this.audio.playHurt();
       this.addShake(0.42);
-      return;
+      return 'hit';
     }
 
     const boss = this.getActiveBoss();
     if (boss && this.player.tryPerfectDodge()) {
-      applyStagger(boss, PERFECT_DODGE_STAGGER);
-      this.effects.perfectDodge(x, y, PERFECT_DODGE_STAGGER);
+      applyStagger(boss, dodgeStagger);
+      this.effects.perfectDodge(x, y, dodgeStagger);
       this.enemyFreezeTimer = PERFECT_DODGE_FREEZE_SECONDS;
-    } else {
-      this.effects.spawnBurst(x, y, 'evade');
+      return 'perfect';
     }
+    this.effects.spawnBurst(x, y, 'evade');
+    return 'evade';
   }
 
   private updateProjectiles(dt: number, zone: ZoneData, enemies: Enemy[]): void {
@@ -1439,6 +1535,7 @@ export class Game {
       pr.life -= dt;
       pr.x += pr.vx * dt;
       pr.y += pr.vy * dt;
+      if (pr.gravity) pr.vy += pr.gravity * dt;
 
       if (pr.life <= 0 || pr.x < 0 || pr.x > zone.width || pr.y < 0 || pr.y > zone.height) {
         this.projectiles.splice(i, 1);

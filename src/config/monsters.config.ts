@@ -2,7 +2,7 @@ import type { Enemy, EnemySpawn } from '../types';
 
 export type MonsterKind = 'mob' | 'boss';
 export type ArchetypeTag = 'mobility' | 'scan' | 'heavy';
-export type StageId = 1 | 2 | 3 | 4 | 5 | 6;
+export type StageId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 export type ClipName = 'idle' | 'telegraph' | 'attack' | 'stagger';
 
 export interface SocketOffsets {
@@ -82,7 +82,7 @@ export const MONSTER_SPECS = {
     view: { height: 112, frame: 220, yaw: 40, hover: 7 },
   },
 
-  // ====== Bosses (ด่าน 1-6) ======
+  // ====== Bosses (ด่าน 1-9) ======
   boss_1_echo_warden: {
     id: 'boss_1_echo_warden',
     name: 'Echo Warden',
@@ -155,6 +155,39 @@ export const MONSTER_SPECS = {
     expectedClips: BOSS_CLIPS,
     view: BOSS_VIEW,
   },
+  boss_7_parcel_warden: {
+    id: 'boss_7_parcel_warden',
+    name: 'Parcel Warden',
+    kind: 'boss',
+    stageId: 7,
+    file: 'boss_7_parcel_warden.glb',
+    sockets: { ground: [0, 0, 0], core: [0, 0, 1.75] },
+    defaultScale: 1,
+    expectedClips: BOSS_CLIPS,
+    view: BOSS_VIEW,
+  },
+  boss_8_auditorium_architect: {
+    id: 'boss_8_auditorium_architect',
+    name: 'Auditorium Architect',
+    kind: 'boss',
+    stageId: 8,
+    file: 'boss_8_auditorium_architect.glb',
+    sockets: { ground: [0, 0, 0], core: [0, 0, 2.05] },
+    defaultScale: 1,
+    expectedClips: BOSS_CLIPS,
+    view: BOSS_VIEW,
+  },
+  boss_9_flagship_sovereign: {
+    id: 'boss_9_flagship_sovereign',
+    name: 'Flagship Sovereign',
+    kind: 'boss',
+    stageId: 9,
+    file: 'boss_9_flagship_sovereign.glb',
+    sockets: { ground: [0, 0, 0], core: [0, 0, 2.65] },
+    defaultScale: 1,
+    expectedClips: BOSS_CLIPS,
+    view: BOSS_VIEW,
+  },
 } as const satisfies Record<string, MonsterAssetSpec>;
 
 export type MonsterId = keyof typeof MONSTER_SPECS;
@@ -168,10 +201,13 @@ export const BOSS_MONSTER_BY_STAGE: Record<StageId, MonsterId> = {
   4: 'boss_4_stairwell_stalker',
   5: 'boss_5_archivist_zero',
   6: 'boss_6_dean_of_echoes',
+  7: 'boss_7_parcel_warden',
+  8: 'boss_8_auditorium_architect',
+  9: 'boss_9_flagship_sovereign',
 };
 
 /** Walking mobs that look like the Locker Brute; the other walkers are Chalk Skitters. Looks only, same stats. */
-const LOCKER_BRUTE_SPAWNS = new Set(['z2_husk_2', 'z4_husk_1', 'z5_husk_1']);
+const LOCKER_BRUTE_SPAWNS = new Set(['z2_husk_2', 'z4_husk_1', 'z5_husk_1', 'z7_husk_2', 'z8_husk_1']);
 
 /** The previous stage 1 boss model, shown until the Echo Warden model is added. */
 const GATEKEEPER: MonsterAssetSpec = {
@@ -213,3 +249,54 @@ export function getBossDisplayName(spawn: EnemySpawn): string {
   const spec = getMonsterSpec(spawn);
   return availableFiles.has(spec.file) ? spec.name.toUpperCase() : (spawn.bossName ?? 'THE WARDEN OF SILENCE');
 }
+
+export type ArenaGimmickType = 'parcel_decoy_scan' | 'auditorium_slope_wave' | 'flagship_sovereign_storm';
+
+/**
+ * A resonance zone around the middle of a boss arena: an inner area plus an outer band.
+ * Hits on the boss from inside it add more stagger, but it also pulses and hurts at a fixed interval.
+ */
+export interface StageArenaGimmick {
+  gimmickType: ArenaGimmickType;
+  zoneLabel: string;
+  /** Distance in metres from the arena centre to the middle of the outer band. */
+  zoneRadius: number;
+  /** Half the width of the outer band, in metres. */
+  bandHalfWidth: number;
+  /** Multiplies the stagger the player adds while standing in the zone. */
+  resonanceStaggerBonus: number;
+  /** Multiplies it again while the player uses the scan archetype, anywhere in the arena. */
+  scanRevealMultiplier: number;
+  hazardIntervalSec: number;
+}
+
+/** Stages without an entry have no arena gimmick. The bonuses and intervals are starting values to tune. */
+export const STAGE_ARENA_GIMMICKS: Partial<Record<StageId, StageArenaGimmick>> = {
+  7: {
+    gimmickType: 'parcel_decoy_scan',
+    zoneLabel: 'Parcel & PR Room',
+    zoneRadius: 6.0,
+    bandHalfWidth: 1.35,
+    resonanceStaggerBonus: 1.25,
+    scanRevealMultiplier: 1.15,
+    hazardIntervalSec: 8,
+  },
+  8: {
+    gimmickType: 'auditorium_slope_wave',
+    zoneLabel: 'Building 21 Auditorium',
+    zoneRadius: 7.2,
+    bandHalfWidth: 1.35,
+    resonanceStaggerBonus: 1.3,
+    scanRevealMultiplier: 1.15,
+    hazardIntervalSec: 7.5,
+  },
+  9: {
+    gimmickType: 'flagship_sovereign_storm',
+    zoneLabel: 'Flagpole Crown',
+    zoneRadius: 8.2,
+    bandHalfWidth: 2.1,
+    resonanceStaggerBonus: 1.35,
+    scanRevealMultiplier: 1.15,
+    hazardIntervalSec: 6.5,
+  },
+};

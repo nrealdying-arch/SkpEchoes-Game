@@ -1,7 +1,8 @@
-import { MAX_STAGGER, STAGGERED_DAMAGE } from '../config/bosses.config';
+import { HAZARD_DODGE_STAGGER, MAX_STAGGER, STAGGERED_DAMAGE } from '../config/bosses.config';
 import { getBossWeakness, type ArchetypeTag, type StageId } from '../config/monsters.config';
 import type { AudioChannel, SoundEngine } from '../audio';
 import type { ArchetypeStance } from '../game/archetypeStance';
+import type { ArenaGimmick } from '../game/arenaGimmick';
 import { getStaggeredDamage } from '../game/bossStateMachine';
 import type { CombatEffects, CombatPopup } from '../game/combatEffects';
 import type { Enemy } from '../types';
@@ -20,6 +21,8 @@ const SLIDER_H = 22;
 const RESET_W = 54;
 const SLIDER_W = (BAR_WIDTH - RESET_W - PILL_GAP * 2) / 2;
 const STATUS_Y = SLIDER_Y + SLIDER_H + 16;
+const ZONE_BADGE_Y = STATUS_Y + 8;
+const ZONE_BADGE_H = 22;
 const SLIDERS: readonly { channel: AudioChannel; label: string; color: string }[] = [
   { channel: 'bgm', label: 'BGM', color: '#38bdf8' },
   { channel: 'sfx', label: 'SFX', color: '#facc15' },
@@ -84,7 +87,8 @@ export function renderBossHud(
   boss: Enemy | undefined,
   effects: CombatEffects,
   stance: ArchetypeStance,
-  audio: SoundEngine
+  audio: SoundEngine,
+  arena: ArenaGimmick
 ): void {
   ctx.save();
   if (boss) {
@@ -92,6 +96,7 @@ export function renderBossHud(
     drawArchetypes(ctx, viewW, boss, stance);
     drawMuteButton(ctx, getMuteX(viewW), audio.muted);
     drawVolumeSliders(ctx, viewW, audio);
+    drawArenaBadges(ctx, viewW, stance, arena);
   }
   for (const popup of effects.popups) drawPopup(ctx, popup, camX, camY);
   if (effects.flash > 0) drawEdgeFlash(ctx, viewW, viewH, effects.flash);
@@ -194,6 +199,48 @@ function drawArchetypes(ctx: CanvasRenderingContext2D, viewW: number, boss: Enem
     left,
     STATUS_Y
   );
+}
+
+/** The arena zone with the player's current stagger bonus, and a banner after dodging its pulse. */
+function drawArenaBadges(ctx: CanvasRenderingContext2D, viewW: number, stance: ArchetypeStance, arena: ArenaGimmick): void {
+  if (!arena.config) return;
+  const left = getBarX(viewW);
+  const bonus = arena.getStaggerBonus(stance.active);
+  const boosted = bonus > 1;
+  const banner = arena.dodgeBanner;
+  const bannerText = banner?.perfect ? `HAZARD DODGED +${HAZARD_DODGE_STAGGER} STG` : 'HAZARD DODGED';
+
+  ctx.save();
+  ctx.textAlign = 'left';
+  ctx.font = '700 11px system-ui, sans-serif';
+  const bannerW = banner ? ctx.measureText(bannerText).width + 20 : 0;
+  const maxW = BAR_WIDTH - (banner ? bannerW + 8 : 0);
+  const status = `${arena.playerInside ? 'RESONANCE' : 'SCAN'} STAGGER +${Math.round((bonus - 1) * 100)}%`;
+  const fullText = boosted ? `${status} • ${arena.config.zoneLabel}` : `ZONE: ${arena.config.zoneLabel}`;
+  const text = boosted && ctx.measureText(fullText).width + 18 > maxW ? status : fullText;
+  const width = ctx.measureText(text).width + 18;
+
+  ctx.fillStyle = arena.playerInside
+    ? 'rgba(6, 60, 46, 0.82)'
+    : boosted
+      ? 'rgba(12, 50, 74, 0.82)'
+      : 'rgba(15, 23, 42, 0.72)';
+  ctx.fillRect(left, ZONE_BADGE_Y, width, ZONE_BADGE_H);
+  ctx.lineWidth = boosted ? 1.6 : 1;
+  ctx.strokeStyle = arena.playerInside ? '#34d399' : boosted ? '#38bdf8' : 'rgba(148, 163, 184, 0.4)';
+  ctx.strokeRect(left, ZONE_BADGE_Y, width, ZONE_BADGE_H);
+  ctx.fillStyle = arena.playerInside ? '#a7f3d0' : boosted ? '#bae6fd' : '#cbd5e1';
+  ctx.fillText(text, left + 9, ZONE_BADGE_Y + 15);
+
+  if (banner) {
+    const x = left + BAR_WIDTH - bannerW;
+    ctx.globalAlpha = Math.min(1, banner.timer * 1.6);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(x, ZONE_BADGE_Y, bannerW, ZONE_BADGE_H);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillText(bannerText, x + 10, ZONE_BADGE_Y + 15);
+  }
+  ctx.restore();
 }
 
 function drawMuteButton(ctx: CanvasRenderingContext2D, x: number, muted: boolean): void {
